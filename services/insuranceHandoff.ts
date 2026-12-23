@@ -3,7 +3,7 @@
  *
  * Singurul loc din aplicație care trimite date din documente către asigra.ro:
  * - pleacă DOAR câmpurile numite aici, din talon / CIV / RCA / ITP și, dacă
- *   userul alege un proprietar, din buletinul lui sau fișa firmei. Niciodată poze, text OCR,
+ *   userul alege un proprietar, din buletin și fișa persoanei, sau fișa firmei. Niciodată poze, text OCR,
  *   note, `private_notes` sau date medicale — nu se serializează un `Document`;
  * - pleacă DOAR la apăsarea butonului din ecranul `oferta-rca`, care arată fiecare
  *   valoare înainte;
@@ -11,7 +11,7 @@
  *   valabil 10 minute, o singură dată (asigra: ADR 0035).
  */
 import { ASIGRA_URL } from '@/constants/AppLinks';
-import type { Company, Document } from '@/types';
+import type { Company, Document, Person } from '@/types';
 import { getDocumentById, getDocumentsByEntity, getEntityLinks } from './documents';
 import { getCompanies, getPersons, getVehicles } from './entities';
 import { getFuelRecords } from './fuel';
@@ -48,6 +48,8 @@ export interface HandoffOwner {
   cui?: string;
   registryNumber?: string;
   address?: string;
+  phone?: string;
+  email?: string;
 }
 
 export interface RcaHandoffData {
@@ -158,11 +160,10 @@ export function canHandOff(data: RcaHandoffData): boolean {
 }
 
 /**
- * Pură: documentele persoanei → proprietarul de trimis, sau null fără act cu nume și CNP.
- * Telefonul și emailul nu se trimit: pe asigra.ro ele devin datele contului, deci le scrie
- * doar omul, în formular.
+ * Pură: persoana + documentele ei → proprietarul de trimis, sau null fără act cu nume și CNP.
+ * Telefonul și emailul se confirmă pe asigra.ro înainte de salvare (devin datele contului).
  */
-export function buildPersonOwner(docs: Document[]): HandoffOwner | null {
+export function buildPersonOwner(person: Person, docs: Document[]): HandoffOwner | null {
   const buletin = docs.find(d => d.type === 'buletin');
   // Permisul are și el numele și CNP-ul; seria lui nu e a actului de identitate, deci nu pleacă.
   const source = buletin ?? docs.find(d => d.type === 'permis_auto');
@@ -182,6 +183,8 @@ export function buildPersonOwner(docs: Document[]): HandoffOwner | null {
     idIssuedBy: clean(buletin?.metadata?.issuer, 100),
     idIssuedOn: isoDate(buletin?.issue_date),
     address: clean(buletin?.metadata?.address, 300),
+    phone: clean(person.phone, 30),
+    email: clean(person.email, 255),
   });
 }
 
@@ -231,7 +234,7 @@ export async function loadOwnerOptions(): Promise<HandoffOwnerOption[]> {
     persons.map(async p => ({
       key: `person:${p.id}`,
       name: p.name,
-      owner: buildPersonOwner(await getDocumentsByEntity('person_id', p.id)),
+      owner: buildPersonOwner(p, await getDocumentsByEntity('person_id', p.id)),
     }))
   );
   return [
@@ -281,6 +284,8 @@ export function ownerFields(o: HandoffOwner): HandoffField[] {
     ['CUI', o.cui],
     ['Nr. registrul comerțului', o.registryNumber],
     ['Adresă', o.address],
+    ['Telefon', o.phone],
+    ['Email', o.email],
   ]);
 }
 

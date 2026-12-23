@@ -189,8 +189,7 @@ export default function OfertaRcaScreen() {
             <Ionicons name="lock-closed-outline" size={16} color={palette.textSecondary} />
             <Text style={[styles.hint, styles.optionText, { color: palette.textSecondary }]}>
               Datele pleacă criptat, doar când apeși butonul. Linkul merge o singură dată, 10
-              minute. Telefonul și emailul le completezi acolo. Pozele, notele și celelalte
-              documente rămân pe telefon.
+              minute. Pozele, notele și celelalte documente rămân pe telefon.
             </Text>
           </View>
           <AppButton

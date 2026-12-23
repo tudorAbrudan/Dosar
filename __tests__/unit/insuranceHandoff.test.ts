@@ -8,7 +8,7 @@ import {
   sendRcaHandoff,
   vehicleFields,
 } from '@/services/insuranceHandoff';
-import type { Document, DocumentType } from '@/types';
+import type { Document, DocumentType, Person } from '@/types';
 
 const doc = (type: DocumentType, over: Partial<Document> = {}): Document =>
   ({ id: type, type, main_orientation_locked: false, ...over }) as Document;
@@ -32,6 +32,13 @@ const TALON = doc('talon', {
   note: 'SECRET_NOTE',
   private_notes: 'SECRET_PRIVATE',
 });
+const PERSON: Person = {
+  id: 'p1',
+  name: 'Ion Popescu',
+  phone: '0722 123 456',
+  email: 'ion@example.com',
+  createdAt: '2026-01-01',
+};
 const BULETIN = doc('buletin', {
   issue_date: '2023-12-19',
   metadata: {
@@ -121,8 +128,8 @@ describe('buildVehicleHandoff', () => {
 });
 
 describe('proprietarul', () => {
-  it('persoana, din buletin; fără telefon și email', () => {
-    expect(buildPersonOwner([BULETIN])).toEqual({
+  it('persoana, din buletin și fișa ei', () => {
+    expect(buildPersonOwner(PERSON, [BULETIN])).toEqual({
       type: 'person',
       lastName: 'POPESCU',
       firstName: 'ION',
@@ -132,6 +139,8 @@ describe('proprietarul', () => {
       idIssuedBy: 'SPCLEP Cluj',
       idIssuedOn: '2023-12-19',
       address: 'Jud. CJ Mun. Cluj-Napoca Str. Exemplu nr. 5',
+      phone: '0722 123 456',
+      email: 'ion@example.com',
     });
   });
 
@@ -140,7 +149,7 @@ describe('proprietarul', () => {
       issue_date: '2020-01-01',
       metadata: { series: 'CJ 123456', surname: 'POPESCU', cnp: '1900101400011' },
     });
-    const owner = buildPersonOwner([permis])!;
+    const owner = buildPersonOwner(PERSON, [permis])!;
     expect(owner.lastName).toBe('POPESCU');
     expect(owner.idNumber).toBeUndefined();
     expect(owner.idIssuedOn).toBeUndefined();
@@ -148,11 +157,11 @@ describe('proprietarul', () => {
 
   it('o dată imposibilă (OCR) nu pleacă', () => {
     const ci = { ...BULETIN, issue_date: '2023-02-30' };
-    expect(buildPersonOwner([ci])!.idIssuedOn).toBeUndefined();
+    expect(buildPersonOwner(PERSON, [ci])!.idIssuedOn).toBeUndefined();
   });
 
   it('fără act sau fără CUI nu se poate alege', () => {
-    expect(buildPersonOwner([])).toBeNull();
+    expect(buildPersonOwner(PERSON, [])).toBeNull();
     expect(buildCompanyOwner({ id: 'c', name: 'X SRL', createdAt: '' })).toBeNull();
     expect(
       buildCompanyOwner({
@@ -173,7 +182,7 @@ describe('proprietarul', () => {
 
 describe('ce pleacă', () => {
   const data = buildVehicleHandoff([TALON], undefined, 84000);
-  const owner = buildPersonOwner([BULETIN]);
+  const owner = buildPersonOwner(PERSON, [BULETIN]);
   const TOKEN = 'a'.repeat(40);
   const reply = (status: number, body: unknown) =>
     (global.fetch = jest.fn(async () => ({ status, json: async () => body })) as never);
