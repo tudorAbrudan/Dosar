@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as settings from './settings';
-import { getDocuments } from './documents';
+import { getDocumentsWithLinks } from './documents';
 import { getCustomTypes } from './customTypes';
 import { getDismissedExpiryDocumentIds } from './reminders';
 import { getInsuranceOffer, getInsuranceOfferUrl } from './insuranceOffers';
@@ -68,15 +68,26 @@ export function reminderOffsets(type: Document['type'], days: number): number[] 
 /** Aceeași asigurare, pentru același bun, cu expirare mai târzie = polița e deja reînnoită. */
 function isRenewed(doc: Document, docs: Document[]): boolean {
   if (!getInsuranceOffer(doc.type)) return false;
+  const assets = insuredAssets(doc);
   return docs.some(
     other =>
       other.type === doc.type &&
       other.id !== doc.id &&
       !!other.expiry_date &&
       other.expiry_date > doc.expiry_date! &&
-      ((!!doc.vehicle_id && other.vehicle_id === doc.vehicle_id) ||
-        (!!doc.property_id && other.property_id === doc.property_id))
+      insuredAssets(other).some(a => assets.includes(a))
   );
+}
+
+/** Mașinile și proprietățile documentului: coloanele legacy și junction-ul (documente partajate). */
+function insuredAssets(doc: Document): string[] {
+  return [
+    doc.vehicle_id,
+    doc.property_id,
+    ...(doc.entity_links ?? [])
+      .filter(l => l.entityType === 'vehicle' || l.entityType === 'property')
+      .map(l => l.entityId),
+  ].filter((id): id is string => !!id);
 }
 
 /**
@@ -140,7 +151,7 @@ async function rescheduleAll(): Promise<void> {
 
   const [days, allDocs, customTypes, dismissedIds] = await Promise.all([
     settings.getNotificationDays(),
-    getDocuments(),
+    getDocumentsWithLinks(),
     getCustomTypes(),
     getDismissedExpiryDocumentIds(),
   ]);

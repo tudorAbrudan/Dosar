@@ -76,7 +76,7 @@ Documentele medicale (date de categorie specială, art. 9 GDPR) se folosesc cu A
 Datele trimise sunt procesate de providerul AI conform propriei politici (pentru Dosar AI: politica de confidențialitate și DPA Mistral AI).
 
 OFERTE RCA (OPȚIONAL)
-Dacă apăsați „Compară oferte RCA" și apoi „Trimite și vezi ofertele", aplicația trimite către asigra.ro datele afișate pe acel ecran: datele mașinii și, doar dacă alegeți un proprietar, numele, CNP-ul sau CUI-ul, actul de identitate, adresa, telefonul și emailul lui. Datele se folosesc pentru completarea formularului de ofertă și se șterg automat în cel mult 30 de minute dacă nu le salvați acolo. După salvare, se aplică politica de confidențialitate asigra.ro. Nu se trimit poze, note sau alte documente și nimic nu pleacă fără această apăsare.
+Dacă apăsați „Compară oferte RCA" și apoi „Trimite și vezi ofertele", aplicația trimite către asigra.ro datele afișate pe acel ecran: datele mașinii și, doar dacă alegeți un proprietar, numele, CNP-ul sau CUI-ul, actul de identitate și adresa lui. Telefonul și emailul nu se trimit. Datele se folosesc pentru completarea formularului de ofertă și se șterg automat în cel mult 30 de minute dacă nu le salvați acolo. După salvare, se aplică politica de confidențialitate asigra.ro (de exemplu, un memento pe email înainte de expirarea ITP-ului). Nu se trimit poze, note sau alte documente și nimic nu pleacă fără această apăsare.
 
 4. TEMEIUL JURIDIC
 Procesăm datele în baza consimțământului dumneavoastră explicit (art. 6 alin. 1 lit. a GDPR). Pentru asistentul AI în cloud, consimțământul este solicitat explicit la configurare; pentru datele medicale, separat pe fiecare dosar (art. 9 alin. 2 lit. a GDPR).

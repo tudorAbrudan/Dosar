@@ -352,6 +352,23 @@ export async function getDocuments(): Promise<Document[]> {
   return rows.map(r => mapRow(r));
 }
 
+/** Toate documentele, cu legăturile din junction table (un singur query în plus). */
+export async function getDocumentsWithLinks(): Promise<Document[]> {
+  const [docs, rows] = await Promise.all([
+    getDocuments(),
+    db.getAllAsync<{ document_id: string; entity_type: string; entity_id: string }>(
+      'SELECT document_id, entity_type, entity_id FROM document_entities'
+    ),
+  ]);
+  const links = new Map<string, DocumentEntityLink[]>();
+  for (const r of rows) {
+    const list = links.get(r.document_id) ?? [];
+    list.push({ entityType: r.entity_type as EntityType, entityId: r.entity_id });
+    links.set(r.document_id, list);
+  }
+  return docs.map(d => ({ ...d, entity_links: links.get(d.id) ?? [] }));
+}
+
 export async function applyAutoDelete(): Promise<number> {
   const today = new Date().toISOString().slice(0, 10);
   const rows = await db.getAllAsync<Row>(

@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { INSURANCE_OFFER_ACTION, scheduleExpirationReminders } from '@/services/notifications';
+import { on } from '@/services/events';
 import { radius } from '@/theme/layout';
 
 export default function TabLayout() {
@@ -18,7 +19,22 @@ export default function TabLayout() {
   const lastResponse = Notifications.useLastNotificationResponse();
 
   useEffect(() => {
-    scheduleExpirationReminders().catch(() => {});
+    const reschedule = () => {
+      scheduleExpirationReminders().catch(() => {});
+    };
+    reschedule();
+    // Document șters, adăugat sau primit prin partajare, reminder ignorat: notificările deja
+    // programate în iOS trebuie refăcute, altfel anunță un document care nu mai există.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = () => {
+      clearTimeout(timer);
+      timer = setTimeout(reschedule, 500);
+    };
+    const offs = [on('documents:changed', later), on('reminders:changed', later)];
+    return () => {
+      clearTimeout(timer);
+      offs.forEach(off => off());
+    };
   }, []);
 
   // Singurul handler pentru tap pe notificare (pornire la rece și din fundal).

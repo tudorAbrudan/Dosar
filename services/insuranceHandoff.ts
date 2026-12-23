@@ -3,15 +3,15 @@
  *
  * Singurul loc din aplicație care trimite date din documente către asigra.ro:
  * - pleacă DOAR câmpurile numite aici, din talon / CIV / RCA / ITP și, dacă
- *   userul alege un proprietar, din buletin și fișa lui. Niciodată poze, text OCR,
+ *   userul alege un proprietar, din buletinul lui sau fișa firmei. Niciodată poze, text OCR,
  *   note, `private_notes` sau date medicale — nu se serializează un `Document`;
  * - pleacă DOAR la apăsarea butonului din ecranul `oferta-rca`, care arată fiecare
  *   valoare înainte;
  * - datele merg în corpul cererii; URL-ul deschis în browser are doar un token
- *   valabil 10 minute, o singură dată (asigra: ADR 0032).
+ *   valabil 10 minute, o singură dată (asigra: ADR 0035).
  */
 import { ASIGRA_URL } from '@/constants/AppLinks';
-import type { Company, Document, Person } from '@/types';
+import type { Company, Document } from '@/types';
 import { getDocumentById, getDocumentsByEntity, getEntityLinks } from './documents';
 import { getCompanies, getPersons, getVehicles } from './entities';
 import { getFuelRecords } from './fuel';
@@ -48,8 +48,6 @@ export interface HandoffOwner {
   cui?: string;
   registryNumber?: string;
   address?: string;
-  phone?: string;
-  email?: string;
 }
 
 export interface RcaHandoffData {
@@ -77,19 +75,32 @@ function clean(value: string | undefined, max: number): string | undefined {
   return text ? text.slice(0, max) : undefined;
 }
 
-/** „1.498 cm³", „85,5", „1670 kg" → întreg pozitiv; altfel lipsește. */
+/** „1.498 cm³", „1.498,00", „85,5", „1670 kg" → întreg pozitiv; altfel lipsește. */
 export function parseWhole(value: string | undefined): number | undefined {
-  const m = value?.replace(/\s+/g, '').match(/^\d+(?:[.,]\d+)*/);
-  if (!m) return undefined;
-  const thousands = /^\d{1,3}(?:[.,]\d{3})+$/.test(m[0]);
-  const n = Math.round(
-    thousands ? Number(m[0].replace(/[.,]/g, '')) : parseFloat(m[0].replace(',', '.'))
-  );
+  const text = value?.replace(/\s+/g, '').match(/^\d+(?:[.,]\d+)*/)?.[0];
+  if (!text) return undefined;
+  const last = Math.max(text.lastIndexOf('.'), text.lastIndexOf(','));
+  const mixed = text.includes('.') && text.includes(',');
+  let normalized: string;
+  if (mixed) {
+    // Ambele semne: ultimul e zecimala, celălalt desparte miile.
+    normalized = `${text.slice(0, last).replace(/[.,]/g, '')}.${text.slice(last + 1)}`;
+  } else if (/^\d{1,3}(?:[.,]\d{3})+$/.test(text)) {
+    normalized = text.replace(/[.,]/g, '');
+  } else if ((text.match(/[.,]/g) ?? []).length > 1) {
+    return undefined;
+  } else {
+    normalized = text.replace(',', '.');
+  }
+  const n = Math.round(Number(normalized));
   return Number.isFinite(n) && n > 0 && n < 10_000_000 ? n : undefined;
 }
 
+/** Doar date reale: „2023-02-30" (citit greșit) nu pleacă. */
 function isoDate(value: string | undefined): string | undefined {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : undefined;
 }
 
 /** Scoate cheile fără valoare, ca ecranul și cererea să arate doar ce există. */
@@ -146,8 +157,12 @@ export function canHandOff(data: RcaHandoffData): boolean {
   return !!(data.vehicle.licensePlate || data.vehicle.vin);
 }
 
-/** Pură: persoana + documentele ei → proprietarul de trimis, sau null fără act cu nume și CNP. */
-export function buildPersonOwner(person: Person, docs: Document[]): HandoffOwner | null {
+/**
+ * Pură: documentele persoanei → proprietarul de trimis, sau null fără act cu nume și CNP.
+ * Telefonul și emailul nu se trimit: pe asigra.ro ele devin datele contului, deci le scrie
+ * doar omul, în formular.
+ */
+export function buildPersonOwner(docs: Document[]): HandoffOwner | null {
   const buletin = docs.find(d => d.type === 'buletin');
   // Permisul are și el numele și CNP-ul; seria lui nu e a actului de identitate, deci nu pleacă.
   const source = buletin ?? docs.find(d => d.type === 'permis_auto');
@@ -167,8 +182,6 @@ export function buildPersonOwner(person: Person, docs: Document[]): HandoffOwner
     idIssuedBy: clean(buletin?.metadata?.issuer, 100),
     idIssuedOn: isoDate(buletin?.issue_date),
     address: clean(buletin?.metadata?.address, 300),
-    phone: clean(person.phone, 30),
-    email: clean(person.email, 255),
   });
 }
 
@@ -218,7 +231,7 @@ export async function loadOwnerOptions(): Promise<HandoffOwnerOption[]> {
     persons.map(async p => ({
       key: `person:${p.id}`,
       name: p.name,
-      owner: buildPersonOwner(p, await getDocumentsByEntity('person_id', p.id)),
+      owner: buildPersonOwner(await getDocumentsByEntity('person_id', p.id)),
     }))
   );
   return [
@@ -268,8 +281,6 @@ export function ownerFields(o: HandoffOwner): HandoffField[] {
     ['CUI', o.cui],
     ['Nr. registrul comerțului', o.registryNumber],
     ['Adresă', o.address],
-    ['Telefon', o.phone],
-    ['Email', o.email],
   ]);
 }
 
@@ -280,9 +291,9 @@ export function ownerFields(o: HandoffOwner): HandoffField[] {
 export async function sendRcaHandoff(
   data: RcaHandoffData,
   owner: HandoffOwner | null,
-  placement: InsuranceOfferPlacement
+  placement: InsuranceOfferPlacement,
+  controller: AbortController = new AbortController()
 ): Promise<string> {
-  const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const response = await fetch(`${ASIGRA_URL}/api/handoff/dosar`, {

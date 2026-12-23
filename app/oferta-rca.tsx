@@ -3,7 +3,7 @@
  * apăsarea butonului. Proprietarul e opțional și nu e ales dinainte: aplicația nu știe pe
  * numele cui e mașina.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -42,6 +42,17 @@ export default function OfertaRcaScreen() {
   const [error, setError] = useState<string | null>(null);
   const [ownerKey, setOwnerKey] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const mounted = useRef(true);
+  const request = useRef<AbortController | null>(null);
+
+  // „Înapoi" cât se trimite = renunțare: oprim cererea și nu mai deschidem browserul.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      request.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -74,20 +85,24 @@ export default function OfertaRcaScreen() {
   async function send() {
     if (!loaded || sending) return;
     setSending(true);
+    request.current = new AbortController();
     try {
-      await Linking.openURL(await sendRcaHandoff(loaded.data, owner, placement));
+      const url = await sendRcaHandoff(loaded.data, owner, placement, request.current);
+      if (!mounted.current) return;
+      await Linking.openURL(url);
       router.back();
     } catch {
+      if (!mounted.current) return;
       Alert.alert(
         'Datele nu au ajuns pe asigra.ro',
-        'Verifică internetul și încearcă din nou sau deschide formularul necompletat.',
+        'Verifică internetul și încearcă din nou peste un minut sau deschide formularul necompletat.',
         [
           { text: 'Închide', style: 'cancel' },
           { text: 'Deschide necompletat', onPress: openEmptyForm },
         ]
       );
     } finally {
-      setSending(false);
+      if (mounted.current) setSending(false);
     }
   }
 
@@ -174,7 +189,8 @@ export default function OfertaRcaScreen() {
             <Ionicons name="lock-closed-outline" size={16} color={palette.textSecondary} />
             <Text style={[styles.hint, styles.optionText, { color: palette.textSecondary }]}>
               Datele pleacă criptat, doar când apeși butonul. Linkul merge o singură dată, 10
-              minute. Pozele, notele și celelalte documente rămân pe telefon.
+              minute. Telefonul și emailul le completezi acolo. Pozele, notele și celelalte
+              documente rămân pe telefon.
             </Text>
           </View>
           <AppButton

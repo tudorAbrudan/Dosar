@@ -61,6 +61,13 @@ describe('planExpirationReminders', () => {
     expect(plan([old, other]).map(p => p[0])).toContain('expiry-old-7');
   });
 
+  it('recunoaște reînnoirea și la documentele primite prin partajare (doar junction)', () => {
+    const link = { entity_links: [{ entityType: 'vehicle' as const, entityId: 'v1' }] };
+    const old = doc('old', 'rca', '2027-01-31', link);
+    const renewed = doc('new', 'rca', '2028-01-31', link);
+    expect(plan([old, renewed]).map(p => p[0])).toEqual(['expiry-new-30', 'expiry-new-7']);
+  });
+
   it('păstrează cele mai apropiate 60 (iOS acceptă 64)', () => {
     const docs = Array.from({ length: 100 }, (_, i) =>
       doc(`d${i}`, 'itp', new Date(Date.UTC(2027, 1, 1 + (99 - i))).toISOString().slice(0, 10))
@@ -87,7 +94,7 @@ describe('scheduleExpirationReminders', () => {
     jest.spyOn(customTypes, 'getCustomTypes').mockResolvedValue([]);
     jest.spyOn(reminders, 'getDismissedExpiryDocumentIds').mockResolvedValue(new Set(['x']));
     jest
-      .spyOn(documents, 'getDocuments')
+      .spyOn(documents, 'getDocumentsWithLinks')
       .mockResolvedValue([doc('r', 'rca', '2027-02-15'), doc('x', 'itp', '2027-02-15')]);
   });
   afterEach(() => jest.useRealTimers());
