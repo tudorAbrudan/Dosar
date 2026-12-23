@@ -1,0 +1,247 @@
+import {
+  buildCompanyOwner,
+  buildPersonOwner,
+  buildVehicleHandoff,
+  canHandOff,
+  ownerFields,
+  parseWhole,
+  sendRcaHandoff,
+  vehicleFields,
+} from '@/services/insuranceHandoff';
+import type { Document, DocumentType } from '@/types';
+
+const doc = (type: DocumentType, over: Partial<Document> = {}): Document =>
+  ({ id: type, type, main_orientation_locked: false, ...over }) as Document;
+
+const TALON = doc('talon', {
+  metadata: {
+    plate: 'CJ 10 ABC',
+    vin: 'wby7x41030s107983',
+    marca: 'BMW',
+    model: 'X1',
+    category: 'M1',
+    combustibil: 'MOTORINĂ',
+    cilindree_cm3: '1.995 cm³',
+    putere_kw: '110,3',
+    an_fabricatie: '2020',
+    masa_max_kg: '2100 kg',
+    nr_locuri: '5',
+    culoare: 'Gri',
+  },
+  ocr_text: 'SECRET_OCR',
+  note: 'SECRET_NOTE',
+  private_notes: 'SECRET_PRIVATE',
+});
+const BULETIN = doc('buletin', {
+  issue_date: '2023-12-19',
+  metadata: {
+    series: 'cj 101729',
+    cnp: '1900101400011',
+    surname: 'POPESCU',
+    given_names: 'ION',
+    address: 'Jud. CJ Mun. Cluj-Napoca\nStr. Exemplu nr. 5',
+    issuer: 'SPCLEP Cluj',
+    place_of_birth: 'SECRET_BIRTH',
+  },
+  private_notes: 'SECRET_PRIVATE',
+});
+
+describe('buildVehicleHandoff', () => {
+  it('ia datele din talon, cu numerele curățate', () => {
+    expect(buildVehicleHandoff([TALON], undefined, 84000)).toEqual({
+      vehicle: {
+        licensePlate: 'CJ 10 ABC',
+        vin: 'WBY7X41030S107983',
+        brand: 'BMW',
+        model: 'X1',
+        category: 'M1',
+        fuel: 'MOTORINĂ',
+        engineDisplacement: 1995,
+        enginePower: 110,
+        yearOfConstruction: 2020,
+        totalWeight: 2100,
+        seats: 5,
+      },
+      mileage: 84000,
+    });
+  });
+
+  it('completează din CIV doar ce lipsește din talon', () => {
+    const talon = doc('talon', { metadata: { plate: 'B 1 ABC', marca: 'DACIA', vin: '' } });
+    const civ = doc('carte_auto', { metadata: { vin: 'UU1XXXXXXXXXXXXXX', marca: 'ALTA' } });
+    const { vehicle } = buildVehicleHandoff([civ, talon], undefined, undefined);
+    expect(vehicle).toEqual({ licensePlate: 'B 1 ABC', brand: 'DACIA', vin: 'UU1XXXXXXXXXXXXXX' });
+  });
+
+  it('ia expirarea celei mai noi polițe și numărul mașinii când nu există talon', () => {
+    const data = buildVehicleHandoff(
+      [
+        doc('rca', { id: 'a', expiry_date: '2025-12-20' }),
+        doc('rca', { id: 'b', expiry_date: '2026-12-20', metadata: { plate: 'XX' } }),
+      ],
+      'CJ10ABC',
+      undefined
+    );
+    expect(data).toEqual({ vehicle: { licensePlate: 'CJ10ABC' }, policyEndsOn: '2026-12-20' });
+  });
+
+  it('nu trimite o dată ITP citită automat și neconfirmată', () => {
+    const unconfirmed = doc('talon', {
+      expiry_date: '2027-01-01',
+      metadata: { plate: 'CJ10ABC', itp_needs_review: '1' },
+    });
+    expect(buildVehicleHandoff([unconfirmed], undefined, undefined).vehicle.itpExpiresOn).toBe(
+      undefined
+    );
+    const itp = doc('itp', { expiry_date: '2027-05-01' });
+    expect(buildVehicleHandoff([itp], 'CJ10ABC', undefined).vehicle.itpExpiresOn).toBe(
+      '2027-05-01'
+    );
+  });
+
+  it('fără număr și fără VIN nu e nimic de trimis', () => {
+    expect(canHandOff(buildVehicleHandoff([], undefined, 5))).toBe(false);
+    expect(canHandOff(buildVehicleHandoff([TALON], undefined, undefined))).toBe(true);
+  });
+
+  it.each([
+    ['1498', 1498],
+    ['1.498', 1498],
+    ['1 498 cm3', 1498],
+    ['85,5', 86],
+    ['1.498,00 cm³', 1498],
+    ['2.100,00 kg', 2100],
+    ['1,498.6', 1499],
+    ['1.2.3', undefined],
+    ['12.345.678', undefined],
+    ['-', undefined],
+    ['', undefined],
+    [undefined, undefined],
+  ])('parseWhole(%s) = %s', (text, expected) => expect(parseWhole(text)).toBe(expected));
+});
+
+describe('proprietarul', () => {
+  it('persoana, din buletin; fără telefon și email', () => {
+    expect(buildPersonOwner([BULETIN])).toEqual({
+      type: 'person',
+      lastName: 'POPESCU',
+      firstName: 'ION',
+      cnp: '1900101400011',
+      idSeries: 'CJ',
+      idNumber: '101729',
+      idIssuedBy: 'SPCLEP Cluj',
+      idIssuedOn: '2023-12-19',
+      address: 'Jud. CJ Mun. Cluj-Napoca Str. Exemplu nr. 5',
+    });
+  });
+
+  it('doar cu permis: numele și CNP-ul, fără seria permisului ca act de identitate', () => {
+    const permis = doc('permis_auto', {
+      issue_date: '2020-01-01',
+      metadata: { series: 'CJ 123456', surname: 'POPESCU', cnp: '1900101400011' },
+    });
+    const owner = buildPersonOwner([permis])!;
+    expect(owner.lastName).toBe('POPESCU');
+    expect(owner.idNumber).toBeUndefined();
+    expect(owner.idIssuedOn).toBeUndefined();
+  });
+
+  it('o dată imposibilă (OCR) nu pleacă', () => {
+    const ci = { ...BULETIN, issue_date: '2023-02-30' };
+    expect(buildPersonOwner([ci])!.idIssuedOn).toBeUndefined();
+  });
+
+  it('fără act sau fără CUI nu se poate alege', () => {
+    expect(buildPersonOwner([])).toBeNull();
+    expect(buildCompanyOwner({ id: 'c', name: 'X SRL', createdAt: '' })).toBeNull();
+    expect(
+      buildCompanyOwner({
+        id: 'c',
+        name: 'X SRL',
+        cui: 'RO123',
+        reg_com: 'J12/1/2020',
+        createdAt: '',
+      })
+    ).toEqual({
+      type: 'company',
+      businessName: 'X SRL',
+      cui: 'RO123',
+      registryNumber: 'J12/1/2020',
+    });
+  });
+});
+
+describe('ce pleacă', () => {
+  const data = buildVehicleHandoff([TALON], undefined, 84000);
+  const owner = buildPersonOwner([BULETIN]);
+  const TOKEN = 'a'.repeat(40);
+  const reply = (status: number, body: unknown) =>
+    (global.fetch = jest.fn(async () => ({ status, json: async () => body })) as never);
+  const sent = () => {
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
+    return { url: url as string, init: init as RequestInit };
+  };
+
+  it('niciun câmp privat, nici din OCR; ecranul arată fiecare valoare trimisă', async () => {
+    reply(201, { url: `https://asigra.ro/din-dosar/${TOKEN}` });
+    await sendRcaHandoff(data, owner, 'vehicul');
+    const body = String(sent().init.body);
+    expect(body).not.toMatch(/SECRET|Gri/);
+
+    const shown = [...vehicleFields(data), ...ownerFields(owner!)].map(f => f.value).join('|');
+    const values = [...Object.values(data.vehicle), data.mileage, ...Object.values(owner!)];
+    for (const v of values.filter(v => v !== 'person')) {
+      expect(shown).toContain(
+        /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v).split('-').reverse().join('.') : String(v)
+      );
+    }
+  });
+
+  it('fără proprietar ales nu pleacă nimic despre vreo persoană', async () => {
+    reply(201, { url: `https://asigra.ro/din-dosar/${TOKEN}` });
+    await sendRcaHandoff(data, null, 'home');
+    const body = JSON.parse(String(sent().init.body));
+    expect(Object.keys(body).sort()).toEqual(['mileage', 'vehicle', 'version']);
+  });
+
+  it('datele merg în corp, nu în URL; linkul are doar tokenul și sursa', async () => {
+    reply(201, { url: `https://asigra.ro/din-dosar/${TOKEN}` });
+    const url = await sendRcaHandoff(data, owner, 'notificare');
+    expect(sent().url).toBe('https://asigra.ro/api/handoff/dosar');
+    expect(sent().init).toMatchObject({ method: 'POST', credentials: 'omit' });
+    expect(url).toBe(
+      `https://asigra.ro/din-dosar/${TOKEN}?utm_source=dosar&utm_medium=app&utm_campaign=rca&utm_content=notificare`
+    );
+  });
+
+  it.each([
+    ['alt domeniu', `https://evil.example/din-dosar/${TOKEN}`],
+    ['domeniu lipit', `https://asigra.ro.evil.example/din-dosar/${TOKEN}`],
+    ['altă cale', `https://asigra.ro/din-dosar/${TOKEN}/../x`],
+    ['schemă', 'javascript:alert(1)'],
+    ['lipsă', undefined],
+  ])('refuză un link neașteptat: %s', async (_name, url) => {
+    reply(201, { url });
+    await expect(sendRcaHandoff(data, null, 'home')).rejects.toThrow('Răspuns neașteptat');
+  });
+
+  it('renunțarea oprește cererea', async () => {
+    global.fetch = jest.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) =>
+          init.signal!.addEventListener('abort', () => reject(new Error('Aborted')))
+        )
+    ) as never;
+    const controller = new AbortController();
+    const pending = sendRcaHandoff(data, owner, 'home', controller);
+    controller.abort();
+    await expect(pending).rejects.toThrow('Aborted');
+  });
+
+  it('o eroare de server nu repetă datele în mesaj', async () => {
+    reply(422, {});
+    await expect(sendRcaHandoff(data, owner, 'home')).rejects.toThrow(
+      /^asigra\.ro a răspuns cu 422$/
+    );
+  });
+});

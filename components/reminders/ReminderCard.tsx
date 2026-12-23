@@ -147,7 +147,12 @@ export function ReminderCard({ reminder, onPress }: ReminderCardProps) {
           </Text>
         ) : null}
         {showOffer && document ? (
-          <InsuranceOfferButton docType={document.type} placement="expirari" variant="link" />
+          <InsuranceOfferButton
+            docType={document.type}
+            documentId={document.id}
+            placement="expirari"
+            variant="link"
+          />
         ) : null}
       </View>
 

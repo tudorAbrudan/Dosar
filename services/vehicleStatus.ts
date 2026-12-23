@@ -41,7 +41,7 @@ function formatDaysRemaining(days: number): string {
   return `${months} ${months === 1 ? 'lună' : 'luni'}`;
 }
 
-function formatIsoDateRo(iso: string): string {
+export function formatIsoDateRo(iso: string): string {
   const [y, m, d] = iso.split('-');
   if (!y || !m || !d) return iso;
   return `${d}.${m}.${y}`;

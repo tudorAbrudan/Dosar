@@ -209,6 +209,10 @@ function RootLayoutNav() {
             options={{ headerShown: true, headerBackTitle: 'Înapoi' }}
           />
           <Stack.Screen
+            name="oferta-rca"
+            options={{ headerShown: true, headerBackTitle: 'Înapoi' }}
+          />
+          <Stack.Screen
             name="cropper"
             options={{ presentation: 'fullScreenModal', headerShown: false }}
           />

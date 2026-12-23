@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { INSURANCE_OFFER_ACTION, scheduleExpirationReminders } from '@/services/notifications';
+import { on } from '@/services/events';
 import { radius } from '@/theme/layout';
 
 export default function TabLayout() {
@@ -18,16 +19,37 @@ export default function TabLayout() {
   const lastResponse = Notifications.useLastNotificationResponse();
 
   useEffect(() => {
-    scheduleExpirationReminders().catch(() => {});
+    const reschedule = () => {
+      scheduleExpirationReminders().catch(() => {});
+    };
+    reschedule();
+    // Document șters, adăugat sau primit prin partajare, reminder ignorat: notificările deja
+    // programate în iOS trebuie refăcute, altfel anunță un document care nu mai există.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = () => {
+      clearTimeout(timer);
+      timer = setTimeout(reschedule, 500);
+    };
+    const offs = [on('documents:changed', later), on('reminders:changed', later)];
+    return () => {
+      clearTimeout(timer);
+      offs.forEach(off => off());
+    };
   }, []);
 
   // Singurul handler pentru tap pe notificare (pornire la rece și din fundal).
   useEffect(() => {
     if (!lastResponse) return;
     const data = lastResponse.notification.request.content.data as
-      | { documentId?: string; offerUrl?: string }
+      | { documentId?: string; docType?: string; offerUrl?: string }
       | undefined;
-    if (lastResponse.actionIdentifier === INSURANCE_OFFER_ACTION && data?.offerUrl) {
+    const wantsOffer = lastResponse.actionIdentifier === INSURANCE_OFFER_ACTION;
+    if (wantsOffer && data?.docType === 'rca' && data.documentId) {
+      router.push({
+        pathname: '/oferta-rca',
+        params: { documentId: data.documentId, placement: 'notificare' },
+      });
+    } else if (wantsOffer && data?.offerUrl) {
       Linking.openURL(data.offerUrl).catch(() => undefined);
     } else if (
       lastResponse.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER &&

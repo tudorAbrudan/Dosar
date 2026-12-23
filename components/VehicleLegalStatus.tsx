@@ -72,7 +72,12 @@ export const VehicleLegalStatus = memo(function VehicleLegalStatus({
                   ) : null}
                 </Pressable>
                 {/* RCA lipsă / expirat / pe ducă → oferta de reînnoire. */}
-                <InsuranceOfferButton docType={o.key} placement="vehicul" variant="link" />
+                <InsuranceOfferButton
+                  docType={o.key}
+                  vehicleId={vehicleId}
+                  placement="vehicul"
+                  variant="link"
+                />
               </View>
             );
           })

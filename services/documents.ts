@@ -156,7 +156,7 @@ function mapPageRow(r: PageRow): DocumentPage {
 
 // ─── Junction table helpers ───────────────────────────────────────────────────
 
-async function getEntityLinks(documentId: string): Promise<DocumentEntityLink[]> {
+export async function getEntityLinks(documentId: string): Promise<DocumentEntityLink[]> {
   const rows = await db.getAllAsync<{ entity_type: string; entity_id: string }>(
     'SELECT entity_type, entity_id FROM document_entities WHERE document_id = ?',
     [documentId]
@@ -352,14 +352,21 @@ export async function getDocuments(): Promise<Document[]> {
   return rows.map(r => mapRow(r));
 }
 
-export async function getDocumentsExpiringIn(days: number): Promise<Document[]> {
-  const from = new Date().toISOString().slice(0, 10);
-  const to = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const rows = await db.getAllAsync<Row>(
-    'SELECT * FROM documents WHERE expiry_date IS NOT NULL AND expiry_date >= ? AND expiry_date <= ? ORDER BY expiry_date ASC',
-    [from, to]
-  );
-  return rows.map(r => mapRow(r));
+/** Toate documentele, cu legăturile din junction table (un singur query în plus). */
+export async function getDocumentsWithLinks(): Promise<Document[]> {
+  const [docs, rows] = await Promise.all([
+    getDocuments(),
+    db.getAllAsync<{ document_id: string; entity_type: string; entity_id: string }>(
+      'SELECT document_id, entity_type, entity_id FROM document_entities'
+    ),
+  ]);
+  const links = new Map<string, DocumentEntityLink[]>();
+  for (const r of rows) {
+    const list = links.get(r.document_id) ?? [];
+    list.push({ entityType: r.entity_type as EntityType, entityId: r.entity_id });
+    links.set(r.document_id, list);
+  }
+  return docs.map(d => ({ ...d, entity_links: links.get(d.id) ?? [] }));
 }
 
 export async function applyAutoDelete(): Promise<number> {

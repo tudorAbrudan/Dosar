@@ -1,0 +1,321 @@
+/**
+ * Datele pentru o ofertă RCA trimise pe asigra.ro („Compară oferte RCA").
+ *
+ * Singurul loc din aplicație care trimite date din documente către asigra.ro:
+ * - pleacă DOAR câmpurile numite aici, din talon / CIV / RCA / ITP și, dacă
+ *   userul alege un proprietar, din buletinul lui sau fișa firmei. Niciodată poze, text OCR,
+ *   note, `private_notes` sau date medicale — nu se serializează un `Document`;
+ * - pleacă DOAR la apăsarea butonului din ecranul `oferta-rca`, care arată fiecare
+ *   valoare înainte;
+ * - datele merg în corpul cererii; URL-ul deschis în browser are doar un token
+ *   valabil 10 minute, o singură dată (asigra: ADR 0035).
+ */
+import { ASIGRA_URL } from '@/constants/AppLinks';
+import type { Company, Document } from '@/types';
+import { getDocumentById, getDocumentsByEntity, getEntityLinks } from './documents';
+import { getCompanies, getPersons, getVehicles } from './entities';
+import { getFuelRecords } from './fuel';
+import { getInsuranceOfferQuery, type InsuranceOfferPlacement } from './insuranceOffers';
+import { formatIsoDateRo, resolveItpExpiry, talonItpNeedsReview } from './vehicleStatus';
+
+const TIMEOUT_MS = 10_000;
+
+export interface HandoffVehicle {
+  licensePlate?: string;
+  vin?: string;
+  brand?: string;
+  model?: string;
+  category?: string;
+  fuel?: string;
+  yearOfConstruction?: number;
+  engineDisplacement?: number;
+  enginePower?: number;
+  totalWeight?: number;
+  seats?: number;
+  itpExpiresOn?: string;
+}
+
+export interface HandoffOwner {
+  type: 'person' | 'company';
+  lastName?: string;
+  firstName?: string;
+  cnp?: string;
+  idSeries?: string;
+  idNumber?: string;
+  idIssuedBy?: string;
+  idIssuedOn?: string;
+  businessName?: string;
+  cui?: string;
+  registryNumber?: string;
+  address?: string;
+}
+
+export interface RcaHandoffData {
+  vehicle: HandoffVehicle;
+  policyEndsOn?: string;
+  mileage?: number;
+}
+
+export interface HandoffOwnerOption {
+  /** `person:<id>` / `company:<id>` */
+  key: string;
+  name: string;
+  /** null = nu are în aplicație datele minime (buletin / CUI). */
+  owner: HandoffOwner | null;
+}
+
+/** Câmp afișat în ecranul de confirmare — exact ce pleacă. */
+export interface HandoffField {
+  label: string;
+  value: string;
+}
+
+function clean(value: string | undefined, max: number): string | undefined {
+  const text = value?.replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, max) : undefined;
+}
+
+/** „1.498 cm³", „1.498,00", „85,5", „1670 kg" → întreg pozitiv; altfel lipsește. */
+export function parseWhole(value: string | undefined): number | undefined {
+  const text = value?.replace(/\s+/g, '').match(/^\d+(?:[.,]\d+)*/)?.[0];
+  if (!text) return undefined;
+  const last = Math.max(text.lastIndexOf('.'), text.lastIndexOf(','));
+  const mixed = text.includes('.') && text.includes(',');
+  let normalized: string;
+  if (mixed) {
+    // Ambele semne: ultimul e zecimala, celălalt desparte miile.
+    normalized = `${text.slice(0, last).replace(/[.,]/g, '')}.${text.slice(last + 1)}`;
+  } else if (/^\d{1,3}(?:[.,]\d{3})+$/.test(text)) {
+    normalized = text.replace(/[.,]/g, '');
+  } else if ((text.match(/[.,]/g) ?? []).length > 1) {
+    return undefined;
+  } else {
+    normalized = text.replace(',', '.');
+  }
+  const n = Math.round(Number(normalized));
+  return Number.isFinite(n) && n > 0 && n < 10_000_000 ? n : undefined;
+}
+
+/** Doar date reale: „2023-02-30" (citit greșit) nu pleacă. */
+function isoDate(value: string | undefined): string | undefined {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : undefined;
+}
+
+/** Scoate cheile fără valoare, ca ecranul și cererea să arate doar ce există. */
+function compact<T extends object>(obj: T): T {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
+}
+
+function latestByExpiry(docs: Document[], type: Document['type']): Document | undefined {
+  return docs
+    .filter(d => d.type === type && isoDate(d.expiry_date))
+    .sort((a, b) => b.expiry_date!.localeCompare(a.expiry_date!))[0];
+}
+
+/** Pură: din documentele mașinii → ce se poate trimite. */
+export function buildVehicleHandoff(
+  docs: Document[],
+  plateNumber: string | undefined,
+  mileage: number | undefined
+): RcaHandoffData {
+  // Talonul e documentul curent al mașinii; CIV-ul completează ce lipsește.
+  const sources = [
+    ...docs.filter(d => d.type === 'talon'),
+    ...docs.filter(d => d.type === 'carte_auto'),
+  ];
+  const rca = latestByExpiry(docs, 'rca') ?? docs.find(d => d.type === 'rca');
+  const from = (key: string): string | undefined =>
+    sources.map(d => d.metadata?.[key]?.trim()).find(v => !!v);
+  const itp = resolveItpExpiry(docs);
+
+  return compact<RcaHandoffData>({
+    vehicle: compact<HandoffVehicle>({
+      licensePlate: clean(from('plate') ?? plateNumber ?? rca?.metadata?.plate, 20),
+      vin: clean(from('vin'), 30)?.replace(/\s/g, '').toUpperCase(),
+      brand: clean(from('marca'), 50),
+      model: clean(from('model'), 50),
+      category: clean(from('category'), 20),
+      // Doar din document: `vehicle.fuel_type` are implicit „diesel", deci poate fi o presupunere.
+      fuel: clean(from('combustibil'), 60),
+      yearOfConstruction: parseWhole(from('an_fabricatie')),
+      engineDisplacement: parseWhole(from('cilindree_cm3')),
+      enginePower: parseWhole(from('putere_kw')),
+      totalWeight: parseWhole(from('masa_max_kg')),
+      seats: parseWhole(from('nr_locuri')),
+      // O dată ITP citită automat și neconfirmată de user nu pleacă.
+      itpExpiresOn: itp && !talonItpNeedsReview(itp.doc) ? isoDate(itp.iso) : undefined,
+    }),
+    policyEndsOn: isoDate(rca?.expiry_date),
+    mileage,
+  });
+}
+
+/** Asigra poate căuta mașina doar după număr sau VIN. */
+export function canHandOff(data: RcaHandoffData): boolean {
+  return !!(data.vehicle.licensePlate || data.vehicle.vin);
+}
+
+/**
+ * Pură: documentele persoanei → proprietarul de trimis, sau null fără act cu nume și CNP.
+ * Telefonul și emailul nu se trimit: pe asigra.ro ele devin datele contului, deci le scrie
+ * doar omul, în formular.
+ */
+export function buildPersonOwner(docs: Document[]): HandoffOwner | null {
+  const buletin = docs.find(d => d.type === 'buletin');
+  // Permisul are și el numele și CNP-ul; seria lui nu e a actului de identitate, deci nu pleacă.
+  const source = buletin ?? docs.find(d => d.type === 'permis_auto');
+  const meta = source?.metadata ?? {};
+  const cnp = meta.cnp?.replace(/\D/g, '');
+  const lastName = clean(meta.surname, 100);
+  if (!lastName && cnp?.length !== 13) return null;
+  const id = buletin?.metadata?.series?.toUpperCase().match(/^\s*([A-Z]{2})\s*-?\s*(\d{6,7})\s*$/);
+
+  return compact<HandoffOwner>({
+    type: 'person',
+    lastName,
+    firstName: clean(meta.given_names, 100),
+    cnp: cnp?.length === 13 ? cnp : undefined,
+    idSeries: id?.[1],
+    idNumber: id?.[2],
+    idIssuedBy: clean(buletin?.metadata?.issuer, 100),
+    idIssuedOn: isoDate(buletin?.issue_date),
+    address: clean(buletin?.metadata?.address, 300),
+  });
+}
+
+export function buildCompanyOwner(company: Company): HandoffOwner | null {
+  const cui = clean(company.cui, 20);
+  if (!cui) return null;
+  return compact<HandoffOwner>({
+    type: 'company',
+    businessName: clean(company.name, 150),
+    cui,
+    registryNumber: clean(company.reg_com, 30),
+  });
+}
+
+/** Mașina din ecranul de pornire: direct sau prin documentul RCA. */
+export async function loadVehicleHandoff(source: {
+  vehicleId?: string;
+  documentId?: string;
+}): Promise<{ name: string | null; data: RcaHandoffData }> {
+  const doc = source.documentId ? await getDocumentById(source.documentId) : null;
+  const vehicleId =
+    source.vehicleId ??
+    doc?.vehicle_id ??
+    // Documentele primite prin partajare au legătura doar în junction table.
+    (doc
+      ? (await getEntityLinks(doc.id)).find(l => l.entityType === 'vehicle')?.entityId
+      : undefined);
+  const vehicle = vehicleId ? (await getVehicles()).find(v => v.id === vehicleId) : undefined;
+  if (!vehicle) {
+    // Poliță nelegată de o mașină: rămân numărul și expirarea de pe ea.
+    return { name: null, data: buildVehicleHandoff(doc ? [doc] : [], undefined, undefined) };
+  }
+  const [docs, fuel] = await Promise.all([
+    getDocumentsByEntity('vehicle_id', vehicle.id),
+    getFuelRecords(vehicle.id),
+  ]);
+  const km = Math.max(0, ...fuel.map(r => r.km_total ?? 0));
+  return {
+    name: vehicle.name,
+    data: buildVehicleHandoff(docs, vehicle.plate_number, km > 0 ? Math.round(km) : undefined),
+  };
+}
+
+export async function loadOwnerOptions(): Promise<HandoffOwnerOption[]> {
+  const [persons, companies] = await Promise.all([getPersons(), getCompanies()]);
+  const people = await Promise.all(
+    persons.map(async p => ({
+      key: `person:${p.id}`,
+      name: p.name,
+      owner: buildPersonOwner(await getDocumentsByEntity('person_id', p.id)),
+    }))
+  );
+  return [
+    ...people,
+    ...companies.map(c => ({ key: `company:${c.id}`, name: c.name, owner: buildCompanyOwner(c) })),
+  ];
+}
+
+function fields(rows: [string, string | number | undefined][]): HandoffField[] {
+  return rows
+    .filter((r): r is [string, string | number] => r[1] !== undefined)
+    .map(([label, value]) => ({ label, value: String(value) }));
+}
+
+export function vehicleFields({
+  vehicle: v,
+  policyEndsOn,
+  mileage,
+}: RcaHandoffData): HandoffField[] {
+  return fields([
+    ['Număr de înmatriculare', v.licensePlate],
+    ['Serie de șasiu (VIN)', v.vin],
+    ['Marcă', v.brand],
+    ['Model', v.model],
+    ['Categorie', v.category],
+    ['Combustibil', v.fuel],
+    ['An fabricație', v.yearOfConstruction],
+    ['Cilindree (cm³)', v.engineDisplacement],
+    ['Putere (kW)', v.enginePower],
+    ['Masă maximă (kg)', v.totalWeight],
+    ['Locuri', v.seats],
+    ['ITP valabil până la', v.itpExpiresOn && formatIsoDateRo(v.itpExpiresOn)],
+    ['RCA valabil până la', policyEndsOn && formatIsoDateRo(policyEndsOn)],
+    ['Kilometraj', mileage],
+  ]);
+}
+
+export function ownerFields(o: HandoffOwner): HandoffField[] {
+  return fields([
+    ['Nume', o.lastName],
+    ['Prenume', o.firstName],
+    ['CNP', o.cnp],
+    ['Serie și număr act', o.idNumber && `${o.idSeries} ${o.idNumber}`],
+    ['Eliberat de', o.idIssuedBy],
+    ['Eliberat la', o.idIssuedOn && formatIsoDateRo(o.idIssuedOn)],
+    ['Denumire firmă', o.businessName],
+    ['CUI', o.cui],
+    ['Nr. registrul comerțului', o.registryNumber],
+    ['Adresă', o.address],
+  ]);
+}
+
+/**
+ * Trimite datele și întoarce linkul de deschis în browser. Aruncă la orice eroare;
+ * mesajul nu conține datele trimise.
+ */
+export async function sendRcaHandoff(
+  data: RcaHandoffData,
+  owner: HandoffOwner | null,
+  placement: InsuranceOfferPlacement,
+  controller: AbortController = new AbortController()
+): Promise<string> {
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(`${ASIGRA_URL}/api/handoff/dosar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      credentials: 'omit',
+      body: JSON.stringify({ version: 1, ...data, ...(owner ? { owner } : {}) }),
+      signal: controller.signal,
+    });
+    if (response.status !== 201) throw new Error(`asigra.ro a răspuns cu ${response.status}`);
+    const { url } = (await response.json()) as { url?: unknown };
+    const prefix = `${ASIGRA_URL}/din-dosar/`;
+    // Deschidem doar linkul așteptat, nu orice adresă primită din răspuns.
+    if (
+      typeof url !== 'string' ||
+      !url.startsWith(prefix) ||
+      !/^[A-Za-z0-9]{40}$/.test(url.slice(prefix.length))
+    ) {
+      throw new Error('Răspuns neașteptat de la asigra.ro');
+    }
+    return `${url}?${getInsuranceOfferQuery('rca', placement)}`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
