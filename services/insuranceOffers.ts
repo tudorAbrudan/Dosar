@@ -4,19 +4,28 @@
  *
  * Fiecare loc din aplicație are propriul `utm_content`, ca să se vadă pe
  * asigra.ro ce punct de contact aduce oferte. URL-ul nu conține date ale
- * utilizatorului (număr, VIN, CNP) — doar tipul de asigurare și locul.
+ * utilizatorului (număr, VIN, CNP) — doar tipul de asigurare și locul. Datele pentru
+ * RCA pleacă separat, cu acordul userului, prin `services/insuranceHandoff.ts`.
  */
 import { ASIGRA_URL } from '@/constants/AppLinks';
 import type { DocumentType } from '@/types';
 
-export type InsuranceOfferPlacement =
-  | 'notificare'
-  | 'calendar'
-  | 'document'
-  | 'vehicul'
-  | 'expirari'
-  | 'home'
-  | 'asistent';
+const PLACEMENTS = [
+  'notificare',
+  'calendar',
+  'document',
+  'vehicul',
+  'expirari',
+  'home',
+  'asistent',
+] as const;
+
+export type InsuranceOfferPlacement = (typeof PLACEMENTS)[number];
+
+/** Parametrul de rută vine ca text liber; o valoare necunoscută devine „document". */
+export function toInsuranceOfferPlacement(value: string | undefined): InsuranceOfferPlacement {
+  return PLACEMENTS.find(p => p === value) ?? 'document';
+}
 
 export interface InsuranceOffer {
   /** Text de buton, ex. „Compară oferte RCA". */
@@ -49,14 +58,20 @@ export function getInsuranceOffer(type: DocumentType): InsuranceOffer | null {
   return o ? { label: o.label, product: o.product } : null;
 }
 
+export function getInsuranceOfferQuery(
+  type: DocumentType,
+  placement: InsuranceOfferPlacement
+): string {
+  return `utm_source=dosar&utm_medium=app&utm_campaign=${type}&utm_content=${placement}`;
+}
+
 export function getInsuranceOfferUrl(
   type: DocumentType,
   placement: InsuranceOfferPlacement
 ): string | null {
   const o = OFFERS[type];
   if (!o) return null;
-  const query = `utm_source=dosar&utm_medium=app&utm_campaign=${type}&utm_content=${placement}`;
-  return `${ASIGRA_URL}${o.path}?${query}${o.hash ? `#${o.hash}` : ''}`;
+  return `${ASIGRA_URL}${o.path}?${getInsuranceOfferQuery(type, placement)}${o.hash ? `#${o.hash}` : ''}`;
 }
 
 /**

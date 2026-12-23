@@ -348,6 +348,7 @@ export default function HomeScreen() {
                   </RNText>
                   <InsuranceOfferButton
                     docType={alert.navigate.type}
+                    vehicleId={alert.navigate.vehicle_id}
                     placement="home"
                     variant="link"
                   />

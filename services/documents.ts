@@ -156,7 +156,7 @@ function mapPageRow(r: PageRow): DocumentPage {
 
 // ─── Junction table helpers ───────────────────────────────────────────────────
 
-async function getEntityLinks(documentId: string): Promise<DocumentEntityLink[]> {
+export async function getEntityLinks(documentId: string): Promise<DocumentEntityLink[]> {
   const rows = await db.getAllAsync<{ entity_type: string; entity_id: string }>(
     'SELECT entity_type, entity_id FROM document_entities WHERE document_id = ?',
     [documentId]
@@ -349,16 +349,6 @@ async function loadPages(documentId: string): Promise<DocumentPage[]> {
 
 export async function getDocuments(): Promise<Document[]> {
   const rows = await db.getAllAsync<Row>(`SELECT * FROM documents ${DOCUMENTS_ORDER_BY}`);
-  return rows.map(r => mapRow(r));
-}
-
-export async function getDocumentsExpiringIn(days: number): Promise<Document[]> {
-  const from = new Date().toISOString().slice(0, 10);
-  const to = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const rows = await db.getAllAsync<Row>(
-    'SELECT * FROM documents WHERE expiry_date IS NOT NULL AND expiry_date >= ? AND expiry_date <= ? ORDER BY expiry_date ASC',
-    [from, to]
-  );
   return rows.map(r => mapRow(r));
 }
 

@@ -38,6 +38,7 @@ const ENTRIES = {
     aiProvider: { required: true, keywords: ['Asistent AI', 'provider'] },
     appKnowledge: { required: false },
     insuranceOffers: { required: true, keywords: ['asigra.ro'] },
+    insuranceHandoff: { required: true, keywords: ['Oferte RCA'] },
     backup: { required: true, keywords: ['backup', 'export'] },
     // Helper intern: „Înapoi” revine pe ecranul sursă (vezi cross-tab-back-audit).
     backNavigation: { required: false },

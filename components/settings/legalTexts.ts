@@ -6,8 +6,8 @@
  * se modifică (vezi App Store metadata și docs/support.html).
  */
 
-export const LEGAL_VERSION = '1.2';
-export const LEGAL_DATE = 'Octombrie 2026';
+export const LEGAL_VERSION = '1.3';
+export const LEGAL_DATE = 'Decembrie 2026';
 
 export interface LegalTextDeps {
   appName: string;
@@ -74,6 +74,9 @@ Fotografia documentului se trimite doar când o cereți explicit: butonul „Tri
 Ce NU se trimite niciodată: câmpul „Notă privată", PIN-ul aplicației, numărul CVV al cardurilor.
 Documentele medicale (date de categorie specială, art. 9 GDPR) se folosesc cu AI doar cu acordul explicit dat separat pe fiecare dosar medical.
 Datele trimise sunt procesate de providerul AI conform propriei politici (pentru Dosar AI: politica de confidențialitate și DPA Mistral AI).
+
+OFERTE RCA (OPȚIONAL)
+Dacă apăsați „Compară oferte RCA" și apoi „Trimite și vezi ofertele", aplicația trimite către asigra.ro datele afișate pe acel ecran: datele mașinii și, doar dacă alegeți un proprietar, numele, CNP-ul sau CUI-ul, actul de identitate, adresa, telefonul și emailul lui. Datele se folosesc pentru completarea formularului de ofertă și se șterg automat în cel mult 30 de minute dacă nu le salvați acolo. După salvare, se aplică politica de confidențialitate asigra.ro. Nu se trimit poze, note sau alte documente și nimic nu pleacă fără această apăsare.
 
 4. TEMEIUL JURIDIC
 Procesăm datele în baza consimțământului dumneavoastră explicit (art. 6 alin. 1 lit. a GDPR). Pentru asistentul AI în cloud, consimțământul este solicitat explicit la configurare; pentru datele medicale, separat pe fiecare dosar (art. 9 alin. 2 lit. a GDPR).

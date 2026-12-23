@@ -46,7 +46,6 @@ export function useDocuments() {
     refresh,
     createDocument: docs.createDocument,
     deleteDocument: docs.deleteDocument,
-    getDocumentsExpiringIn: docs.getDocumentsExpiringIn,
     getDocumentsByEntity: docs.getDocumentsByEntity,
   };
 }

@@ -25,9 +25,15 @@ export default function TabLayout() {
   useEffect(() => {
     if (!lastResponse) return;
     const data = lastResponse.notification.request.content.data as
-      | { documentId?: string; offerUrl?: string }
+      | { documentId?: string; docType?: string; offerUrl?: string }
       | undefined;
-    if (lastResponse.actionIdentifier === INSURANCE_OFFER_ACTION && data?.offerUrl) {
+    const wantsOffer = lastResponse.actionIdentifier === INSURANCE_OFFER_ACTION;
+    if (wantsOffer && data?.docType === 'rca' && data.documentId) {
+      router.push({
+        pathname: '/oferta-rca',
+        params: { documentId: data.documentId, placement: 'notificare' },
+      });
+    } else if (wantsOffer && data?.offerUrl) {
       Linking.openURL(data.offerUrl).catch(() => undefined);
     } else if (
       lastResponse.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER &&

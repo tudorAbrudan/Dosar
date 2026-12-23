@@ -1328,7 +1328,7 @@ export default function DocumentDetailScreen() {
           </Pressable>
         )}
 
-        <InsuranceOfferButton docType={doc.type} placement="document" />
+        <InsuranceOfferButton docType={doc.type} documentId={doc.id} placement="document" />
       </ScrollView>
 
       <BottomActionBar
