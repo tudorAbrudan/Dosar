@@ -1,5 +1,6 @@
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
+import { deleteTemporary } from '@/services/fileUtils';
 import type { DocumentType } from '@/types';
 
 /**
@@ -105,7 +106,6 @@ export async function compressImageToBase64ForAi(
       encoding: FileSystem.EncodingType.Base64,
     });
   } finally {
-    const path = result.uri.startsWith('file://') ? result.uri.slice(7) : result.uri;
-    FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
+    void deleteTemporary(result.uri).catch(() => {});
   }
 }

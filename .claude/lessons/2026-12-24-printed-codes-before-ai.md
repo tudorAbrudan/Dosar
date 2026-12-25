@@ -22,6 +22,10 @@ Oferta RCA pleca spre asigra.ro cu masa în serviciu (G) în locul masei maxime 
 - Rubrici tipărite, coduri QR și de bare → parser determinist (`services/ocr/certificate.ts`,
   `greenCard.ts`), cu întâietate față de AI (`reconcile.ts`). O valoare care e sigur a altei rubrici se
   aruncă: câmp gol, nu valoare greșită.
+- O pagină adăugată la un document salvat nu-i schimbă tipul și nu-i rescrie datele: completează goluri
+  (`typeWithAddedPage`, `readAddedCarPage`). Poza Cărții Verzi pusă la talon îl făcea RCA.
+- O valoare imposibilă trimisă mai departe se omite, nu se taie la lungime: un VIN de 18 caractere tăiat la
+  17 pare bun și e al altei mașini. Formatul e exact cel acceptat de destinatar.
 - Definiția unei rubrici se ia din actul normativ, nu din memorie; site-urile se contrazic.
 - Un `requireNativeModule` care aruncă la import e raportat fatal chiar și în `try` → modul care poate
   lipsi dintr-un build = `requireOptionalNativeModule`.

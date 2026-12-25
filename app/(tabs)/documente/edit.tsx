@@ -55,6 +55,7 @@ import {
   mergeCodes,
   readAddedCarPage,
   readDocumentCodes,
+  typeWithAddedPage,
   withCodes,
   type DocumentCodes,
 } from '@/services/documentCodes';
@@ -588,12 +589,8 @@ export default function EditDocumentScreen() {
       // Citit abia acum: cât a rulat OCR-ul, documentul putea fi editat sau reordonat.
       const currentDoc = await getDocumentById(documentId);
       if (!currentDoc) return;
-      const detectedType = codes.policy ? 'rca' : detectDocumentType(text);
       const info = extractDocumentInfo(text);
-      const finalType =
-        detectedType && detectedType !== 'altul' && detectedType !== 'custom'
-          ? detectedType
-          : currentDoc.type;
+      const finalType = typeWithAddedPage(currentDoc.type, { text, codes });
       // Pentru tipuri permanente (certificate stare civilă, diplome etc.),
       // nu scriem niciodată expiry_date — chiar dacă OCR găsește o dată,
       // probabil e data emiterii, nu o expirare reală.
@@ -601,8 +598,9 @@ export default function EditDocumentScreen() {
       const summary = isCarPaper(finalType) ? '' : formatOcrSummary(text, info);
       const updates: Parameters<typeof updateDocument>[1] = {
         type: finalType,
-        issue_date: info.issue_date ?? currentDoc.issue_date,
-        expiry_date: allowExpiry ? (info.expiry_date ?? currentDoc.expiry_date) : undefined,
+        // Datele din fișă rămân: cele ghicite din pagina nouă completează doar golurile.
+        issue_date: currentDoc.issue_date ?? info.issue_date,
+        expiry_date: allowExpiry ? (currentDoc.expiry_date ?? info.expiry_date) : undefined,
         note: !currentDoc.note && summary ? summary : currentDoc.note,
         ...(isCarPaper(finalType)
           ? readAddedCarPage(currentDoc, finalType, { text, layoutText, codes })
@@ -659,7 +657,10 @@ export default function EditDocumentScreen() {
             );
             if (text.trim()) texts.push(text);
             if (layoutText) layouts.push(layoutText);
-            if (rotated) anyRotated = true;
+            if (rotated) {
+              anyRotated = true;
+              if (doc) await documentFileRewritten(doc.id, page.file_path);
+            }
           }
         } catch {
           /* pagina nu a putut fi scanată */
@@ -687,7 +688,6 @@ export default function EditDocumentScreen() {
         extractFieldsForType(effectiveType, combinedText, layouts.join('\n')),
         codes
       );
-      const allowExpiry = !NO_EXPIRY_DOC_TYPES.has(effectiveType as DocumentType);
       const { issue_date: newIssue, expiry_date: newExpiry } = datesFor(
         effectiveType,
         extracted,

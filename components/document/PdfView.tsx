@@ -21,7 +21,7 @@ import WebView from 'react-native-webview';
 import { useColorScheme } from '@/components/useColorScheme';
 import { zoomablePagesHtml } from '@/components/document/zoomableHtml';
 import { getPdfPageCount, renderPdfPage } from '@/modules/pdf-renderer/src';
-import { toFileUri } from '@/services/fileUtils';
+import { deleteTemporary, toFileUri } from '@/services/fileUtils';
 import { dark, light, primary } from '@/theme/colors';
 
 /** Suficient pentru citit la zoom 3×, fără să umple memoria pe un PDF lung. */
@@ -59,8 +59,7 @@ function PdfPages({ uri, style }: { uri: string; style?: StyleProp<ViewStyle> })
   useEffect(() => {
     let active = true;
     const rendered: string[] = [];
-    const discard = (page: string) =>
-      void FileSystem.deleteAsync(page, { idempotent: true }).catch(() => {});
+    const discard = (page: string) => void deleteTemporary(page).catch(() => {});
     setPages([]);
     setTotal(null);
     setFailed(false);

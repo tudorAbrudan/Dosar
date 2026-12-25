@@ -5,6 +5,7 @@ import {
   mergeCodes,
   readAddedCarPage,
   readDocumentCodes,
+  typeWithAddedPage,
   vehicleOfPolicy,
   withCodes,
 } from '@/services/documentCodes';
@@ -96,6 +97,18 @@ describe('codurile de pe actele mașinii', () => {
 });
 
 describe('pagină adăugată la un document salvat', () => {
+  it('tipul ales rămâne; se ghicește doar la „Altele"', () => {
+    const codes = interpretCodes([{ isQr: true, text: QR }]);
+    const conditions = 'Condiții de asigurare CASCO\nAsigurătorul despăgubește';
+    // Poza Cărții Verzi pusă la talon nu face din talon o poliță.
+    expect(typeWithAddedPage('talon', { text: '', codes })).toBe('talon');
+    expect(typeWithAddedPage('rca', { text: conditions, codes: {} })).toBe('rca');
+    expect(typeWithAddedPage('garantie', { text: conditions, codes: {} })).toBe('garantie');
+    expect(typeWithAddedPage('altul', { text: '', codes })).toBe('rca');
+    expect(typeWithAddedPage('altul', { text: conditions, codes: {} })).toBe('casco');
+    expect(typeWithAddedPage('altul', { text: 'text oarecare', codes: {} })).toBe('altul');
+  });
+
   const saved = {
     id: 'd',
     type: 'rca',
@@ -161,9 +174,11 @@ describe('citirea dintr-un fișier', () => {
   });
 
   it('PDF: codul citit nu se pierde dacă imaginea temporară nu se poate șterge', async () => {
-    jest.spyOn(FileSystem, 'deleteAsync').mockRejectedValueOnce(new Error('nu se poate'));
+    const info = jest.spyOn(FileSystem, 'getInfoAsync');
+    info.mockRejectedValueOnce(new Error('nu se poate'));
     mockRead.mockResolvedValueOnce([{ isQr: true, text: QR }]);
     expect((await readDocumentCodes('documents/a.pdf')).policy).toBeDefined();
+    expect(info).toHaveBeenCalledWith('file:///tmp/p0.jpg');
   });
 
   it('PDF fără cod: doar primele 5 pagini', async () => {

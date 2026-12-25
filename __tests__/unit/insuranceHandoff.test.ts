@@ -99,6 +99,13 @@ describe('buildVehicleHandoff', () => {
     });
   });
 
+  it('o serie de șasiu imposibilă nu pleacă tăiată: apare la „nu le avem"', () => {
+    const talon = doc('talon', { metadata: { plate: 'B 00 TST', vin: 'WVWZZZ1JZ3W3867521' } });
+    const data = buildVehicleHandoff([talon], undefined, undefined);
+    expect(data.vehicle).toEqual({ licensePlate: 'B 00 TST' });
+    expect(missingFields(data).map(f => f.label)).toContain('Serie de șasiu (VIN)');
+  });
+
   it('talon salvat înainte: rubricile lipsă vin din textul lui, iar masa greșită (G) se corectează', () => {
     const talon = doc('talon', {
       metadata: { plate: 'CJ10ABC', vin: 'WV2ZZZ7HZKHOI2O45', masa_max_kg: '1490' },

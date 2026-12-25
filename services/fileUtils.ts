@@ -10,7 +10,20 @@
  * Format vechi (backwards compat): path-uri absolute cu sau fără "file://"
  * Format nou: path relativ față de documentDirectory (ex. "documents/doc_xxx.jpg")
  */
+import { Directory, File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
+
+/**
+ * Șterge un fișier sau folder temporar. `deleteAsync` verifică dreptul de scriere pe
+ * `<fișier>/..`, ceea ce pe iOS eșuează mereu în `tmp/`, unde scriu modulele native: paginile
+ * randate din PDF-uri rămâneau pe telefon. API-ul nou verifică fișierul însuși.
+ */
+export async function deleteTemporary(pathOrUri: string): Promise<void> {
+  const uri = toFileUri(pathOrUri);
+  const info = await FileSystem.getInfoAsync(uri);
+  if (!info.exists) return;
+  (info.isDirectory ? new Directory(uri) : new File(uri)).delete();
+}
 
 /**
  * Convertește orice path stocat (relativ sau absolut) la un URI file:// valid pentru

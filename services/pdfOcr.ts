@@ -7,6 +7,7 @@
  */
 
 import { extractText } from '@/services/ocr';
+import { deleteTemporary } from '@/services/fileUtils';
 import * as FileSystem from 'expo-file-system/legacy';
 import { EncodingType } from 'expo-file-system/legacy';
 import {
@@ -73,8 +74,7 @@ export async function extractTextFromPdfViaOcr(fileUri: string): Promise<string>
     } finally {
       // Ștergem imaginea temp după OCR
       if (imageUri) {
-        const path = imageUri.startsWith('file://') ? imageUri.slice(7) : imageUri;
-        FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
+        void deleteTemporary(imageUri).catch(() => {});
       }
     }
   }
@@ -112,8 +112,7 @@ export async function renderAllPdfPagesAsBase64(fileUri: string): Promise<string
       // pagina nu poate fi randată — continuăm
     } finally {
       if (imageUri) {
-        const path = imageUri.startsWith('file://') ? imageUri.slice(7) : imageUri;
-        FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
+        void deleteTemporary(imageUri).catch(() => {});
       }
     }
   }
@@ -144,8 +143,7 @@ export async function renderPdfFirstPageForVision(
     return null;
   } finally {
     if (imageUri) {
-      const path = imageUri.startsWith('file://') ? imageUri.slice(7) : imageUri;
-      FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
+      void deleteTemporary(imageUri).catch(() => {});
     }
   }
 }

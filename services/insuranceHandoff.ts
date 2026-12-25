@@ -19,7 +19,7 @@ import { getFuelRecords } from './fuel';
 import { getInsuranceOfferQuery, type InsuranceOfferPlacement } from './insuranceOffers';
 import { completeCertificateFields } from './ocr/certificate';
 import { formatIsoDateRo, resolveItpExpiry, talonItpNeedsReview } from './vehicleStatus';
-import { repairVin } from './vin';
+import { repairVin, vinProblem } from './vin';
 
 const TIMEOUT_MS = 10_000;
 
@@ -143,14 +143,15 @@ export function buildVehicleHandoff(
   const from = (key: string): string | undefined =>
     sources.map(fields => fields[key]?.trim()).find(v => !!v);
   const itp = resolveItpExpiry(docs);
-  const vin = from('vin');
+  // I, O și Q nu există într-o serie standard: rămase dintr-o citire veche, sunt 1 și 0. O serie
+  // imposibilă nu pleacă deloc: tăiată la 17 caractere ar părea bună și ar fi a altei mașini.
+  const vin = repairVin(from('vin') ?? '');
   const civ = from('serie_civ')?.replace(/\s/g, '').toUpperCase();
 
   return compact<RcaHandoffData>({
     vehicle: compact<HandoffVehicle>({
       licensePlate: clean(from('plate') ?? plateNumber ?? rca?.metadata?.plate, 20),
-      // I, O și Q nu există într-o serie standard: rămase dintr-o citire veche, sunt 1 și 0.
-      vin: vin ? clean(repairVin(vin), 17) : undefined,
+      vin: vin && !vinProblem(vin) ? vin : undefined,
       brand: clean(from('marca'), 50),
       model: clean(from('model'), 50),
       category: clean(from('category'), 20),
@@ -161,7 +162,8 @@ export function buildVehicleHandoff(
       enginePower: parseWhole(from('putere_kw')),
       totalWeight: parseWhole(from('masa_max_kg')),
       seats: parseWhole(from('nr_locuri')),
-      civSeries: civ && /^[A-Z]\d{6,7}$/.test(civ) ? civ : undefined,
+      // Exact ce acceptă asigra.ro; altceva ar ajunge acolo ca un câmp gol.
+      civSeries: civ && /^[A-Z]\d{6}$/.test(civ) ? civ : undefined,
       firstRegistration: isoFromRo(from('data_prima_inmatriculare')),
       // O dată ITP citită automat și neconfirmată de user nu pleacă.
       itpExpiresOn: itp && !talonItpNeedsReview(itp.doc) ? isoDate(itp.iso) : undefined,

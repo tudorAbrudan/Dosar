@@ -3,14 +3,13 @@
  * bare al cărții de identitate a vehiculului (CIV), care conține chiar seria ei. Spre deosebire de OCR
  * și de AI, un cod se citește exact sau deloc, deci valorile lui au întâietate.
  */
-import * as FileSystem from 'expo-file-system/legacy';
-
-import { toFileUri } from '@/services/fileUtils';
+import { deleteTemporary, toFileUri } from '@/services/fileUtils';
 import { isPdfFile } from '@/services/pdfExtractor';
 import type { Document, DocumentType } from '@/types';
 import { readCodesFromImage, type ScannedCode } from '@/modules/barcode-reader/src';
 import { getPdfPageCount, renderPdfPage } from '@/modules/pdf-renderer/src';
 import type { ExtractResult } from './ocr/types';
+import { detectDocumentType } from './ocr';
 import { extractFieldsForType } from './ocrExtractors';
 import { applyItpReviewFlag, talonItpNeedsReview } from './vehicleStatus';
 import { greenCardFields, parseGreenCard, type GreenCard } from './ocr/greenCard';
@@ -49,8 +48,8 @@ export async function readDocumentCodes(filePath: string): Promise<DocumentCodes
         const found = interpretCodes(await readCodesFromImage(image));
         if (found.policy || found.civSeries) return found;
       } finally {
-        // Fișierul e în tmp, pe care iOS îl golește singur: o ștergere refuzată nu pierde codul citit.
-        await FileSystem.deleteAsync(image, { idempotent: true }).catch(() => undefined);
+        // O ștergere refuzată nu pierde codul citit.
+        await deleteTemporary(image).catch(() => undefined);
       }
     }
   } catch (e) {
@@ -85,6 +84,19 @@ export function withCodes(
     return { ...extracted, metadata: { ...extracted.metadata, serie_civ: codes.civSeries } };
   }
   return extracted;
+}
+
+/**
+ * Tipul unui document salvat, după ce i se adaugă o pagină: cel ales rămâne. Se ghicește doar la
+ * „Altele”. Altfel poza Cărții Verzi pusă la talon îl făcea RCA (cu data ITP pierdută), iar o pagină
+ * de condiții făcea dintr-un RCA un CASCO, fără nicio întrebare.
+ */
+export function typeWithAddedPage(
+  current: DocumentType,
+  page: { text: string; codes: DocumentCodes }
+): DocumentType {
+  if (current !== 'altul') return current;
+  return (page.codes.policy ? 'rca' : detectDocumentType(page.text)) ?? current;
 }
 
 /**

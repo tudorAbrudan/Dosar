@@ -5,8 +5,9 @@
  * În cache se șterge tot, cu excepția folderelor de sistem: o listă de nume „ale noastre”
  * ar rata orice export adăugat mai târziu. Modelele AI rămân (nu conțin date personale).
  */
-import { Directory, File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
+
+import { deleteTemporary } from './fileUtils';
 
 /** Sub `documentDirectory`; `models/` și `SQLite/` rămân. */
 const DATA_DIRS = ['documents', 'vehicles', 'shared', 'backups'];
@@ -23,16 +24,6 @@ async function list(dir: string): Promise<string[]> {
   } catch {
     return []; // folder inexistent
   }
-}
-
-/**
- * `deleteAsync` verifică dreptul de scriere pe `<fișier>/..`, ceea ce eșuează mereu pentru
- * un fișier din `tmp/`. API-ul nou verifică fișierul însuși.
- */
-async function deleteTemporary(uri: string): Promise<void> {
-  const info = await FileSystem.getInfoAsync(uri);
-  if (!info.exists) return;
-  (info.isDirectory ? new Directory(uri) : new File(uri)).delete();
 }
 
 /** Întoarce câte intrări nu s-au putut șterge. */

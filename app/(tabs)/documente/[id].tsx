@@ -67,6 +67,7 @@ import {
   mergeCodes,
   readAddedCarPage,
   readDocumentCodes,
+  typeWithAddedPage,
   withCodes,
   type DocumentCodes,
 } from '@/services/documentCodes';
@@ -562,13 +563,8 @@ export default function DocumentDetailScreen() {
       const currentDoc = await getDocumentById(documentId);
       if (!currentDoc) return;
 
-      const detectedType = codes.policy ? 'rca' : detectDocumentType(text);
       const info = extractDocumentInfo(text);
-
-      const effectiveType =
-        detectedType && detectedType !== 'altul' && detectedType !== 'custom'
-          ? detectedType
-          : currentDoc.type;
+      const effectiveType = typeWithAddedPage(currentDoc.type, { text, codes });
       // Pentru tipuri NO_EXPIRY (certificate stare civilă, diplome, acte
       // proprietate, etc.), nu scriem niciodată expiry_date — chiar dacă OCR
       // a găsit o dată în text (cel mai probabil e data emiterii).
@@ -576,8 +572,9 @@ export default function DocumentDetailScreen() {
       const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(text, info);
       const updates: Parameters<typeof updateDocument>[1] = {
         type: effectiveType,
-        issue_date: info.issue_date ?? currentDoc.issue_date,
-        expiry_date: allowExpiry ? (info.expiry_date ?? currentDoc.expiry_date) : undefined,
+        // Datele din fișă rămân: cele ghicite din pagina nouă completează doar golurile.
+        issue_date: currentDoc.issue_date ?? info.issue_date,
+        expiry_date: allowExpiry ? (currentDoc.expiry_date ?? info.expiry_date) : undefined,
         note: !currentDoc.note && summary ? summary : currentDoc.note,
         ...(isCarPaper(effectiveType)
           ? readAddedCarPage(currentDoc, effectiveType, { text, layoutText, codes })
@@ -722,7 +719,10 @@ export default function DocumentDetailScreen() {
             );
             if (text.trim()) texts.push(text);
             if (layoutText) layouts.push(layoutText);
-            if (rotated) anyRotated = true;
+            if (rotated) {
+              anyRotated = true;
+              if (doc) await documentFileRewritten(doc.id, page.file_path);
+            }
           }
         } catch {
           /* pagina nu a putut fi scanată */
