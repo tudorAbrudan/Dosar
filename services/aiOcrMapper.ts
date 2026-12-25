@@ -19,6 +19,7 @@ import {
 } from '@/types';
 import { buildClassifierCatalog } from './aiTypeRegistry';
 import { toLocalIso, todayIso } from './localDate';
+import { reconcileFuelAmounts } from './ocr/fuelAmounts';
 import { reconcileWithText } from './ocr/reconcile';
 
 // ─── Tipuri rezultat ──────────────────────────────────────────────────────────
@@ -202,7 +203,7 @@ function pickLiters(ai?: number, regex?: number): number | undefined {
 }
 
 export function mergeFuelResults(ai: FuelAiResult, regex: FuelMergeRegexInput): FuelAiResult {
-  return {
+  return reconcileFuelAmounts({
     liters: pickLiters(ai.liters, regex.liters),
     km: ai.km ?? regex.km,
     price: ai.price ?? regex.price,
@@ -210,7 +211,7 @@ export function mergeFuelResults(ai: FuelAiResult, regex: FuelMergeRegexInput): 
     date: ai.date ?? regex.date,
     station: ai.station ?? regex.station,
     pump: ai.pump ?? regex.pump,
-  };
+  });
 }
 
 export async function mapFuelReceiptWithAi(

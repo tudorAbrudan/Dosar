@@ -1,6 +1,7 @@
 import TextRecognition from '@react-native-ml-kit/text-recognition';
 import type { TextBlock } from '@react-native-ml-kit/text-recognition';
 import type { DocumentType } from '@/types';
+import { isLocalFuelPrice, reconcileFuelAmounts } from './ocr/fuelAmounts';
 import { amountAfter, amountBeforeCurrency, normalizeAmount } from './ocr/money';
 
 export type { TextBlock };
@@ -135,13 +136,37 @@ export function extractUtilityInvoiceInfo(text: string): {
   return result;
 }
 
+/** Linia „preț × cantitate”, în ordinea în care e tipărită; fără „L”, doar dacă produsul dă totalul. */
+function readFuelSale(
+  text: string,
+  total: number | undefined
+): { liters: number; priceL: number } | undefined {
+  const priceFirst = text.match(/(\d+\.\d+)\s*[X×*]\s*(\d+(?:\.\d+)?)\s*L(?:itri)?\b/i);
+  const litersFirst = text.match(/(\d+(?:\.\d+)?)\s*L(?:itri)?\s*[X×*]\s*(\d+\.\d+)/i);
+  if (priceFirst) return { priceL: Number(priceFirst[1]), liters: Number(priceFirst[2]) };
+  if (litersFirst) return { priceL: Number(litersFirst[2]), liters: Number(litersFirst[1]) };
+  if (!total) return undefined;
+  for (const m of text.matchAll(/(\d+\.\d+)\s*[X×*]\s*(\d+\.\d+)/gi)) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if (Math.abs(a * b - total) > total * 0.01) continue;
+    // Casele de marcat tipăresc cantitatea întâi; invers doar când al doilea nu poate fi un preț.
+    return isLocalFuelPrice(b) || !isLocalFuelPrice(a)
+      ? { liters: a, priceL: b }
+      : { liters: b, priceL: a };
+  }
+  return undefined;
+}
+
 /**
  * Extrage informații dintr-un bon de motorină (OCR text).
  * Detectează litri, km total (odometru), prețul total și data.
  */
 export function extractFuelInfo(text: string): FuelInfo {
   const result: FuelInfo = {};
-  const normalized = text.replace(/,/g, '.'); // normalizează virgulă → punct
+  // Virgulă → punct; „45, 230 L” (spațiu pus de OCR după virgulă) e un singur număr.
+  const normalized = text
+    .replace(/(\d), (?=\d{2,3}\s*(?:L\b|litri|X))/gi, '$1.')
+    .replace(/,/g, '.');
 
   // Preț total: "Total: 250.50", "Suma: 250.50 lei", "250.50 RON".
   // Word boundary pe Total + lookahead negativ ca SUBTOTAL și TOTAL TVA să nu
@@ -149,7 +174,11 @@ export function extractFuelInfo(text: string): FuelInfo {
   // de cross-check-ul matematic pentru cantitate.
   // Întâi formatul cu mii („1.234,56”), pe textul brut; apoi cel simplu, unde „7.249 lei/L”
   // e un preț cu trei zecimale, nu o mie.
-  const priceLabels = [/\bTotal\s*:\s*/, /\bTotal(?!\s+TVA)\s*:?\s*/, /Suma\s*:?\s*/];
+  const priceLabels = [
+    /\bTotal\s*:\s*/,
+    /\bTotal(?!\s+TVA)\s*(?:de\s+plat[aă]\s*)?(?:(?:lei|ron)\b\s*)?:?\s*/,
+    /Suma\s*:?\s*/,
+  ];
   const thousands = String.raw`(\d{1,3}(?:[ .,]\d{3})+[.,]\d{2})(?!\d)`;
   for (const label of priceLabels) {
     const grouped = text.match(new RegExp(label.source + thousands, 'i'));
@@ -166,27 +195,19 @@ export function extractFuelInfo(text: string): FuelInfo {
   }
 
   // Litri — strategia ierarhică:
-  // 1. Pattern X "PRICE_PER_L X CANTITY L" (MOL/OMV/Petrom) cu cross-check
-  //    matematic: dacă |total/priceL - cantity_ocr| > 0.5L, OCR a confundat
-  //    o cifră (1↔8, 0↔6, etc.) — folosim cantitatea calculată.
+  // 1. „PREȚ X CANTITATE L” (MOL/OMV/Petrom) sau „CANTITATE L X PREȚ” (celelalte case de marcat),
+  //    cu verificare: dacă total / preț diferă de cantitate, OCR-ul a confundat o cifră (1↔8, 0↔6).
   // 2. Fallback: pattern-uri "NN.NN L", "Cantitate:", "Quantity:" (case-insensitive
   //    obligatoriu — bonurile RO sunt de regulă ALL CAPS).
-  const xPattern = normalized.match(/(\d+\.\d+)\s*X\s*(\d+\.\d+)\s*L/i);
-  if (xPattern) {
-    const priceL = parseFloat(xPattern[1]);
-    const qtyOcr = parseFloat(xPattern[2]);
-    // Expune priceL chiar și în afara range-ului RO 4-15 (ex. bon din altă țară)
-    // — UI-ul îl va folosi pentru cross-check și ediție bidirecțională.
-    if (priceL > 0 && qtyOcr > 0 && qtyOcr < 500) {
-      result.priceL = priceL;
-    }
-    if (priceL >= 4 && priceL <= 15 && qtyOcr > 0 && qtyOcr < 500) {
-      if (result.price !== undefined) {
-        const qtyMath = Math.round((result.price / priceL) * 100) / 100;
-        result.liters = Math.abs(qtyOcr - qtyMath) > 0.5 ? qtyMath : qtyOcr;
-      } else {
-        result.liters = qtyOcr;
-      }
+  const sale = readFuelSale(normalized, result.price);
+  if (sale) {
+    result.priceL = sale.priceL;
+    const read = reconcileFuelAmounts({ ...sale, price: result.price });
+    result.price = read.price;
+    const { liters } = read;
+    if (liters && isLocalFuelPrice(sale.priceL)) {
+      const computed = result.price && Math.round((result.price / sale.priceL) * 100) / 100;
+      result.liters = computed && Math.abs(liters - computed) > 0.5 ? computed : liters;
     }
   }
   if (result.liters === undefined) {
@@ -203,6 +224,8 @@ export function extractFuelInfo(text: string): FuelInfo {
       }
     }
   }
+
+  Object.assign(result, reconcileFuelAmounts(result));
 
   // KM odometru: doar cu cuvânt-cheie explicit (Odometru/Rulaj/Kilometraj).
   // NU folosim pattern bare "KM 12345" — ar prinde fals "AUTOSTRADA A1 KM 316360"

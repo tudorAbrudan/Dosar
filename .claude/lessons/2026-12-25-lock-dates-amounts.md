@@ -17,6 +17,9 @@ trigger: cod care blochează aplicația, calculează zile, citește sume din OCR
 - **`toISOString()` e ziua UTC**, iar `new Date('2026-01-05')` e miezul nopții UTC. →
   `services/localDate.ts` + `daysUntilExpiry()` (păzit de ast-grep, `no-utc-today`).
 - **`\d+[.,]\d{2}` nu citește „1.234,56”.** → `services/ocr/money.ts`.
+- **Bon de carburant la 0,01 RON/L:** o virgulă pierdută („45230 L”) trecea neobservată, fiindcă
+  prețul pe litru se calcula din aceeași greșeală. → Trei valori legate printr-o înmulțire se verifică
+  împreună (`services/ocr/fuelAmounts.ts`); imposibil și nereparabil = câmp gol.
 - **Un acronim fără `\b` se găsește în orice** (`ct` în „factură”). → Limite de cuvânt și
   cel puțin un indicator de context.
 - **`deleteAsync` eșuează pentru fișierele din `tmp/`** (verifică `<fișier>/..`). → API-ul nou
