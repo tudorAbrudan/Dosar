@@ -1,7 +1,6 @@
 import http from 'node:http';
 import { config, assertConfigured } from './config.js';
 import { checkAndCount, refund, stats } from './limits.js';
-import { selfCheck } from './selfcheck.js';
 import { complete } from './upstream.js';
 import { buildUpstreamPayload, deviceIdFrom } from './validate.js';
 
@@ -146,9 +145,6 @@ export const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && (url === '/health' || url === '/')) {
     return send(res, 200, { ok: true, ...stats() });
-  }
-  if (req.method === 'GET' && url === '/health/ai') {
-    return void selfCheck().then(r => send(res, r.ok ? 200 : 503, r));
   }
   if (req.method === 'POST' && (url === '/v1/chat/completions' || url === '/chat/completions')) {
     return void handleCompletions(req, res);

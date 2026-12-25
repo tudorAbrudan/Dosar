@@ -57,11 +57,6 @@ Large 4 gândește mereu și refuză `reasoning_effort: none`; `ALWAYS_REASONING
 și loc separat pentru gândire. Dacă și modelul tradus dispare, `upstream.js` încearcă o dată
 `FALLBACK_MODEL` și scrie în loguri `code=invalid_model`.
 
-**Anunț înainte să se strice:** `GET /health/ai` (`selfcheck.js`) citește o poză mică cu fiecare
-model folosit și caută în lista Mistral data retragerii. `.github/workflows/ai-health.yml` îl
-întreabă zilnic; un run picat trimite email. GitHub oprește programările după 60 de zile fără
-activitate în repo; se repornesc din tab-ul Actions.
-
 **„Dosar AI nu mai merge pentru nimeni” → întâi logurile, nu creditul:**
 `danube rapids logs dosar-ai-proxy --since 24h --container user-container`
 

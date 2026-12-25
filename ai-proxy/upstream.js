@@ -41,8 +41,7 @@ function withReasoning(payload, config) {
     : payload;
 }
 
-/** O singură încercare, fără rezervă. */
-export async function post(payload, config, signal) {
+async function post(payload, config, signal) {
   const started = Date.now();
   const res = await fetch(`${config.upstreamUrl}/chat/completions`, {
     method: 'POST',
