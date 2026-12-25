@@ -26,12 +26,27 @@ function isMissingModel(status, code) {
   return status === 404 || (status === 400 && /model/i.test(code));
 }
 
+/** Efortul de gândire și locul pentru ea țin de model, deci se pun la fiecare încercare. */
+function withReasoning(payload, config) {
+  const always = config.alwaysReasoning[payload.model];
+  if (always) {
+    return {
+      ...payload,
+      reasoning_effort: always.effort,
+      max_tokens: payload.max_tokens + always.extraTokens,
+    };
+  }
+  return config.reasoningEffort
+    ? { ...payload, reasoning_effort: config.reasoningEffort }
+    : payload;
+}
+
 async function post(payload, config, signal) {
   const started = Date.now();
   const res = await fetch(`${config.upstreamUrl}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(withReasoning(payload, config)),
     signal,
   });
   const raw = await res.text();

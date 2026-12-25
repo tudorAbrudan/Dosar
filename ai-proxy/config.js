@@ -4,10 +4,21 @@
  * Origine: 2026-12-25. Mistral a retras `pixtral-large-latest` (orice poză dădea 400), iar
  * `mistral-large-latest` a ajuns la un model care „gândește” mereu: consuma tot
  * `max_tokens` și întorcea o listă în loc de text. Dosar AI părea fără credit pentru toți.
+ *
+ * Pozele merg la Large 4: singurul care a citit corect seria de șasiu de pe un talon șters.
  */
 const DEFAULT_MODEL_MAP = {
   'mistral-large-latest': 'mistral-medium-3-5',
-  'pixtral-large-latest': 'mistral-medium-3-5',
+  'pixtral-large-latest': 'mistral-large-4',
+};
+
+/**
+ * Modele care gândesc mereu: refuză `reasoning_effort: none`, iar gândirea consumă din
+ * `max_tokens`-ul cerut de aplicație (un bon cu 400 rămânea fără răspuns). Primesc cel mai mic
+ * efort acceptat și loc separat pentru gândire.
+ */
+const ALWAYS_REASONING = {
+  'mistral-large-4': { effort: 'low', extraTokens: 4000 },
 };
 
 /**
@@ -85,8 +96,7 @@ export const config = {
    * Lista trebuie să corespundă cu BUILTIN_* din services/aiProvider.ts.
    */
   allowedModels: new Set(
-    (process.env.ALLOWED_MODELS ??
-      'mistral-small-latest,mistral-large-latest,pixtral-large-latest')
+    (process.env.ALLOWED_MODELS ?? 'mistral-small-latest,mistral-large-latest,pixtral-large-latest')
       .split(',')
       .map(s => s.trim())
       .filter(Boolean)
@@ -106,7 +116,9 @@ export const config = {
    */
   reasoningEffort: process.env.UPSTREAM_REASONING_EFFORT ?? 'none',
 
-  /** Plafon dur pe max_tokens, indiferent ce cere clientul. */
+  alwaysReasoning: ALWAYS_REASONING,
+
+  /** Plafon dur pe max_tokens, indiferent ce cere clientul (fără locul pentru gândire). */
   maxTokensCap: num('MAX_TOKENS_CAP', 4000),
 
   /** Corp maxim acceptat. Cererile vision trimit imagini base64 → generos. */

@@ -23,3 +23,7 @@ Dosar AI părea fără credit pentru toți, de dimineață. În loguri: 3 cereri
 - Tipul erorii se decide din status (`isAiLimitError`), nu din cuvintele mesajului.
 - O problemă a noastră nu se prezintă userului ca limită sau cheie greșită.
 - Întâi logurile: `danube rapids logs dosar-ai-proxy --since 24h --container user-container`.
+- Înlocuitorul se verifică și el în tabelul de retrageri (docs.mistral.ai/models), apoi se compară pe
+  poze slabe cu prompturile aplicației. `reasoning_effort` acceptat diferă de la model la model.
+- După `danube rapids deploy`, revizia veche mai servește ~1 minut: testul se face abia când cea nouă
+  e `active (current)`.

@@ -55,10 +55,6 @@ export function buildUpstreamPayload(body, config) {
   if (Number.isFinite(temperature) && temperature >= 0 && temperature <= 2) {
     payload.temperature = temperature;
   }
-  if (config.reasoningEffort) {
-    payload.reasoning_effort = config.reasoningEffort;
-  }
-
   return { ok: true, payload };
 }
 

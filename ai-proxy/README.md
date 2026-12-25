@@ -47,9 +47,14 @@ danube rapids update dosar-ai-proxy \
         MODEL_MAP='{"mistral-small-latest":"gemini-3.8-flash","mistral-large-latest":"gemini-3.8-flash","pixtral-large-latest":"gemini-3.8-flash"}'
 ```
 
-Implicit (fără `MODEL_MAP`), `config.js` traduce `mistral-large-latest` și
-`pixtral-large-latest` spre `mistral-medium-3-5`: primul „gândește” mereu, al doilea a
-fost retras de Mistral. Dacă și modelul tradus dispare, `upstream.js` încearcă o dată
+Implicit (fără `MODEL_MAP`), `config.js` traduce `pixtral-large-latest` (poze) spre
+`mistral-large-4` și `mistral-large-latest` (text) spre `mistral-medium-3-5`. Comparate pe
+2026-12-25 cu prompturile aplicației, pe un talon și un bon inventate: pe poze bune citesc toate
+corect; pe un talon șters doar Large 4 a citit corect seria de șasiu (3 din 3). E mai lent (8–13 s
+față de 2–5 s). Medium 3.5 se retrage pe 30 aprilie 2027.
+
+Large 4 gândește mereu și refuză `reasoning_effort: none`; `ALWAYS_REASONING` îi dă efortul minim
+și loc separat pentru gândire. Dacă și modelul tradus dispare, `upstream.js` încearcă o dată
 `FALLBACK_MODEL` și scrie în loguri `code=invalid_model`.
 
 **„Dosar AI nu mai merge pentru nimeni” → întâi logurile, nu creditul:**

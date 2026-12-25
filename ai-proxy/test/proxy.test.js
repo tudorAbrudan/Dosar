@@ -310,7 +310,26 @@ test('fara MODEL_MAP, modelele retrase sunt traduse implicit', async () => {
   delete process.env.MODEL_MAP;
   const { config } = await import('../config.js?implicit');
   process.env.MODEL_MAP = saved;
-  assert.equal(config.modelMap['pixtral-large-latest'], 'mistral-medium-3-5');
+  assert.equal(config.modelMap['pixtral-large-latest'], 'mistral-large-4');
   assert.equal(config.modelMap['mistral-large-latest'], 'mistral-medium-3-5');
   assert.equal(config.modelMap['mistral-small-latest'], undefined);
+});
+
+test('model care gandeste mereu: efort mic si loc separat; rezerva primeste cererea initiala', async () => {
+  const { config } = await import('../config.js');
+  const saved = config.modelMap;
+  config.modelMap = { 'pixtral-large-latest': 'mistral-large-4' };
+  upstreamByModel['mistral-large-4'] = RETIRED;
+  try {
+    await call({ ...valid, model: 'pixtral-large-latest', max_tokens: 400 });
+  } finally {
+    config.modelMap = saved;
+  }
+  assert.deepEqual(
+    upstreamCalls.map(c => [c.body.model, c.body.reasoning_effort, c.body.max_tokens]),
+    [
+      ['mistral-large-4', 'low', 4400],
+      ['mistral-small-latest', 'none', 400],
+    ]
+  );
 });
