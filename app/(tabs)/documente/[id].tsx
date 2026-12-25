@@ -172,6 +172,11 @@ export default function DocumentDetailScreen() {
     byOcrPrefix: [],
   });
   const [focusNonce, setFocusNonce] = useState(0);
+  /** Poza îndreptată are aceeași cale, deci fără cheie nouă ecranul o arată pe cea veche, din cache. */
+  function showStraightenedPhotos() {
+    setRotatedUris({});
+    setFocusNonce(n => n + 1);
+  }
   const [reminderModalProps, setReminderModalProps] = useState<{
     items: ActionableItem[];
     recordId: string;
@@ -587,7 +592,7 @@ export default function DocumentDetailScreen() {
       await setDocumentOcrText(currentDoc.id, newOcrText);
       const updated = await getDocumentById(currentDoc.id);
       setDoc(updated);
-      if (rotated) setRotatedUris({});
+      if (rotated) showStraightenedPhotos();
     } catch {
       // OCR opțional
     }
@@ -728,7 +733,7 @@ export default function DocumentDetailScreen() {
           /* pagina nu a putut fi scanată */
         }
       }
-      if (anyRotated) setRotatedUris({});
+      if (anyRotated) showStraightenedPhotos();
 
       const combinedText = texts.join('\n');
       const codes = mergeCodes(pageCodes);

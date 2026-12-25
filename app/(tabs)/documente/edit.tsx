@@ -115,6 +115,12 @@ export default function EditDocumentScreen() {
   const [entityLinks, setEntityLinks] = useState<DocumentEntityLink[]>([]);
   const [typePickerVisible, setTypePickerVisible] = useState(false);
   const [rotatedUris, setRotatedUris] = useState<Record<string, string>>({});
+  const [photoRefreshKey, setPhotoRefreshKey] = useState(0);
+  /** Poza îndreptată are aceeași cale, deci fără cheie nouă ecranul o arată pe cea veche, din cache. */
+  function showStraightenedPhotos() {
+    setRotatedUris({});
+    setPhotoRefreshKey(k => k + 1);
+  }
 
   const { readOnly: isReadOnly } = useDocumentReadOnly(typeof id === 'string' ? id : '');
   const blockIfReadOnly = useCallback(() => {
@@ -626,7 +632,7 @@ export default function EditDocumentScreen() {
         const exact = withCodes(finalType, { metadata: {} }, codes).metadata;
         setMetadata(prev => ({ ...updated.metadata, ...prev, ...exact }));
       }
-      if (rotated) setRotatedUris({});
+      if (rotated) showStraightenedPhotos();
     } catch {
       /* OCR opțional */
     }
@@ -666,7 +672,7 @@ export default function EditDocumentScreen() {
           /* pagina nu a putut fi scanată */
         }
       }
-      if (anyRotated) setRotatedUris({});
+      if (anyRotated) showStraightenedPhotos();
 
       const combinedText = texts.join('\n');
       const codes = mergeCodes(pageCodes);
@@ -921,6 +927,7 @@ export default function EditDocumentScreen() {
         {/* 1. POZE & OCR */}
         <Text style={styles.sectionLabel}>Poze / scan</Text>
         <DocumentPhotoSection
+          refreshKey={photoRefreshKey}
           pages={photoPages}
           ocrLoading={ocrLoading || aiOcrLoading}
           ocrText={doc.ocr_text ?? undefined}
