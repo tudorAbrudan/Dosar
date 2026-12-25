@@ -3,6 +3,7 @@ import {
   buildPersonOwner,
   buildVehicleHandoff,
   canHandOff,
+  missingFields,
   ownerFields,
   parseWhole,
   sendRcaHandoff,
@@ -71,6 +72,75 @@ describe('buildVehicleHandoff', () => {
       },
       mileage: 84000,
     });
+  });
+
+  it('seria CIV și prima înmatriculare, din fișă', () => {
+    const talon = doc('talon', {
+      metadata: { plate: 'CJ10ABC', data_prima_inmatriculare: '15.03.2016' },
+    });
+    const civ = doc('carte_auto', { metadata: { serie_civ: 'k123456' } });
+    expect(buildVehicleHandoff([talon, civ], undefined, undefined).vehicle).toEqual({
+      licensePlate: 'CJ10ABC',
+      civSeries: 'K123456',
+      firstRegistration: '2016-03-15',
+    });
+  });
+
+  it('o serie CIV sau o dată imposibilă nu pleacă', () => {
+    const talon = doc('talon', {
+      metadata: {
+        plate: 'CJ10ABC',
+        serie_civ: 'C01234567J',
+        data_prima_inmatriculare: '31.02.2016',
+      },
+    });
+    expect(buildVehicleHandoff([talon], undefined, undefined).vehicle).toEqual({
+      licensePlate: 'CJ10ABC',
+    });
+  });
+
+  it('talon salvat înainte: rubricile lipsă vin din textul lui, iar masa greșită (G) se corectează', () => {
+    const talon = doc('talon', {
+      metadata: { plate: 'CJ10ABC', vin: 'WV2ZZZ7HZKHOI2O45', masa_max_kg: '1490' },
+      ocr_text: 'B 15.03.2016 I.1 20.04.2021\nF.1 1875 G 1490\nY K123456\nC.2.1 SECRET',
+    });
+    const data = buildVehicleHandoff([talon], undefined, undefined);
+    expect(data.vehicle).toEqual({
+      licensePlate: 'CJ10ABC',
+      vin: 'WV2ZZZ7HZKH012045',
+      totalWeight: 1875,
+      civSeries: 'K123456',
+      firstRegistration: '2016-03-15',
+      yearOfConstruction: 2016,
+    });
+    expect(JSON.stringify(data)).not.toContain('SECRET');
+  });
+
+  it('spune ce lipsește și de unde se ia; cu toate datele, nimic', () => {
+    const labels = (data: Parameters<typeof missingFields>[0]) =>
+      missingFields(data).map(f => f.label);
+    expect(labels({ vehicle: { licensePlate: 'CJ10ABC' } })).toEqual([
+      'Serie de șasiu (VIN)',
+      'Masă maximă',
+      'Serie CIV',
+      'Prima înmatriculare',
+      'Expirare ITP',
+      'Expirare RCA actual',
+      'Kilometraj',
+    ]);
+    expect(
+      labels({
+        vehicle: {
+          vin: 'WV2ZZZ7HZKH012045',
+          totalWeight: 1875,
+          civSeries: 'K123456',
+          firstRegistration: '2016-03-15',
+          itpExpiresOn: '2027-05-01',
+        },
+        policyEndsOn: '2027-01-01',
+        mileage: 84000,
+      })
+    ).toEqual([]);
   });
 
   it('completează din CIV doar ce lipsește din talon', () => {

@@ -16,6 +16,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 
 import { extractText } from '@/services/ocr';
+import { reconstructLayout } from '@/services/ocrLayout';
 import { toFileUri } from '@/services/fileUtils';
 
 const ROTATIONS = [90, 270, 180] as const;
@@ -24,17 +25,18 @@ export async function ocrWithAutoRotate(
   storedPath: string,
   isLocked: boolean,
   options: { quickAcceptMinLen?: number } = {}
-): Promise<{ text: string; rotated: boolean }> {
+): Promise<{ text: string; layoutText: string; rotated: boolean }> {
   const { quickAcceptMinLen = 0 } = options;
   const fileUri = toFileUri(storedPath);
-  const { text } = await extractText(fileUri);
+  const { text, rawBlocks } = await extractText(fileUri);
 
-  if (isLocked) return { text, rotated: false };
+  if (isLocked) return { text, layoutText: reconstructLayout(rawBlocks), rotated: false };
   if (quickAcceptMinLen > 0 && text.trim().length >= quickAcceptMinLen) {
-    return { text, rotated: false };
+    return { text, layoutText: reconstructLayout(rawBlocks), rotated: false };
   }
 
   let bestText = text;
+  let bestBlocks = rawBlocks;
   let bestUri = fileUri;
 
   for (const deg of ROTATIONS) {
@@ -42,9 +44,10 @@ export async function ocrWithAutoRotate(
       compress: 0.92,
       format: ImageManipulator.SaveFormat.JPEG,
     });
-    const { text: rotText } = await extractText(r.uri);
+    const { text: rotText, rawBlocks: rotBlocks } = await extractText(r.uri);
     if (rotText.trim().length > bestText.trim().length) {
       bestText = rotText;
+      bestBlocks = rotBlocks;
       bestUri = r.uri;
     }
     if (quickAcceptMinLen > 0 && bestText.trim().length >= quickAcceptMinLen) break;
@@ -55,5 +58,5 @@ export async function ocrWithAutoRotate(
     await FileSystem.copyAsync({ from: bestUri, to: fileUri });
   }
 
-  return { text: bestText, rotated: wasRotated };
+  return { text: bestText, layoutText: reconstructLayout(bestBlocks), rotated: wasRotated };
 }

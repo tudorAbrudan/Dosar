@@ -4,46 +4,88 @@ import type { TextBlock } from '@react-native-ml-kit/text-recognition';
 
 interface WordBox {
   text: string;
-  x: number; // frame.left
-  y: number; // frame.top
-  w: number; // frame.width
-  h: number; // frame.height
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+// ─── Unghiul textului ─────────────────────────────────────────────────────────
+
+type Corners = readonly { x: number; y: number }[];
+
+function cornersOf(item: { cornerPoints?: Corners }): Corners | null {
+  return item.cornerPoints?.length === 4 ? item.cornerPoints : null;
+}
+
+const distance = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
+  Math.hypot(b.x - a.x, b.y - a.y);
+
+/**
+ * Cu cât e rotit textul în poză (radiani), din mediana rândurilor lungi. La 1–2°, pe lățimea unui talon,
+ * capătul rândului coboară cât înălțimea lui: fără corecție, valorile unui rând ajung lângă codurile
+ * rândului vecin (masa în serviciu lângă F.1), iar textul ăsta îl citește și AI-ul.
+ */
+function textAngle(blocks: TextBlock[]): number {
+  const lines = blocks
+    .flatMap(block => block.lines)
+    .map(line => cornersOf(line))
+    .filter((c): c is Corners => !!c && distance(c[0], c[1]) >= 3 * distance(c[1], c[2]))
+    .sort((a, b) => distance(b[0], b[1]) - distance(a[0], a[1]));
+  if (lines.length === 0) return 0;
+  const angle = (c: Corners) => Math.atan2(c[1].y - c[0].y, c[1].x - c[0].x);
+  const longest = angle(lines[0]);
+  // Diferențe față de rândul cel mai lung: unghiurile din jurul lui ±180° nu se pot media direct.
+  const offsets = lines
+    .map(c => {
+      const d = angle(c) - longest;
+      return Math.atan2(Math.sin(d), Math.cos(d));
+    })
+    .sort((a, b) => a - b);
+  return longest + offsets[Math.floor(offsets.length / 2)];
 }
 
 // ─── Extragere cuvinte cu poziție ─────────────────────────────────────────────
+
+type Positioned = {
+  text: string;
+  frame?: { left: number; top: number; width: number; height: number };
+  cornerPoints?: Corners;
+};
+
+/** Caseta cuvântului în pagina îndreptată; fără colțuri, cea din poză. */
+function toWordBox(item: Positioned, angle: number): WordBox | null {
+  const text = item.text.trim();
+  if (!text) return null;
+  const c = cornersOf(item);
+  if (!c) {
+    const f = item.frame;
+    return f ? { text, x: f.left, y: f.top, w: f.width, h: f.height } : null;
+  }
+  const cx = (c[0].x + c[1].x + c[2].x + c[3].x) / 4;
+  const cy = (c[0].y + c[1].y + c[2].y + c[3].y) / 4;
+  const w = distance(c[0], c[1]);
+  const h = distance(c[1], c[2]);
+  return {
+    text,
+    x: cx * Math.cos(angle) + cy * Math.sin(angle) - w / 2,
+    y: cy * Math.cos(angle) - cx * Math.sin(angle) - h / 2,
+    w,
+    h,
+  };
+}
 
 /**
  * Aplatizează toate elementele (cuvintele) din blocks în WordBox[].
  * Fallback la nivel de linie dacă elementele lipsesc (ex: unele build-uri Android).
  */
 function flattenElements(blocks: TextBlock[]): WordBox[] {
-  const words: WordBox[] = [];
-  for (const block of blocks) {
-    for (const line of block.lines) {
-      if (line.elements.length > 0) {
-        for (const el of line.elements) {
-          if (!el.frame || !el.text.trim()) continue;
-          words.push({
-            text: el.text.trim(),
-            x: el.frame.left,
-            y: el.frame.top,
-            w: el.frame.width,
-            h: el.frame.height,
-          });
-        }
-      } else if (line.frame && line.text.trim()) {
-        // Fallback: linia întreagă ca un singur "cuvânt"
-        words.push({
-          text: line.text.trim(),
-          x: line.frame.left,
-          y: line.frame.top,
-          w: line.frame.width,
-          h: line.frame.height,
-        });
-      }
-    }
-  }
-  return words;
+  const angle = textAngle(blocks);
+  return blocks
+    .flatMap(block => block.lines)
+    .flatMap(line => (line.elements.length > 0 ? line.elements : [line]) as Positioned[])
+    .map(item => toWordBox(item, angle))
+    .filter((word): word is WordBox => word !== null);
 }
 
 // ─── Grupare pe rânduri ───────────────────────────────────────────────────────

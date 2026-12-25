@@ -58,7 +58,7 @@ export const TASK_REQUIREMENTS: TaskRequirement[] = [
       'reinnoire rca',
       'reinnoiesc rca',
     ],
-    sourceDocTypes: ['talon'],
+    sourceDocTypes: ['talon', 'carte_auto'],
     fields: [
       { key: 'plate', label: 'Nr. înmatriculare', required: true },
       { key: 'vin', label: 'Serie șasiu (VIN)', required: true },
@@ -71,6 +71,8 @@ export const TASK_REQUIREMENTS: TaskRequirement[] = [
       { key: 'combustibil', label: 'Combustibil (P.3)', required: true },
       { key: 'nr_locuri', label: 'Nr. locuri (S.1)' },
       { key: 'masa_max_kg', label: 'Masă maximă autorizată kg (F.1)' },
+      { key: 'serie_civ', label: 'Serie CIV (carte auto sau rubrica Y)' },
+      { key: 'data_prima_inmatriculare', label: 'Prima înmatriculare (B)' },
       { key: 'culoare', label: 'Culoare (R)' },
     ],
     notes:

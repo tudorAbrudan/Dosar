@@ -14,7 +14,7 @@ import { primary, primaryMuted, statusColors, sensitiveBorder, sensitiveBg } fro
 import { iconColors, greys } from '@/theme/iconColors';
 import { DatePickerField } from '@/components/DatePickerField';
 import { ItpReviewBanner } from '@/components/document/ItpReviewBanner';
-import { ITP_REVIEW_KEY, applyItpReviewFlag, talonItpNeedsReview } from '@/services/vehicleStatus';
+import { applyItpReviewFlag, talonItpNeedsReview } from '@/services/vehicleStatus';
 import { DocumentPhotoSection } from '@/components/DocumentPhotoSection';
 import type { PhotoPage } from '@/components/DocumentPhotoSection';
 import { FullscreenPhotoModal } from '@/components/document/FullscreenPhotoModal';
@@ -50,7 +50,15 @@ import {
 import { promptAddExpiryReminder, promptAddEventReminder } from '@/services/calendarPrompt';
 import { extractDocumentInfo, detectDocumentType, formatOcrSummary } from '@/services/ocr';
 import { ocrWithAutoRotate } from '@/services/ocrAutoRotate';
-import { extractFieldsForType } from '@/services/ocrExtractors';
+import { datesFor, extractFieldsForType, isCarPaper } from '@/services/ocrExtractors';
+import {
+  mergeCodes,
+  readAddedCarPage,
+  readDocumentCodes,
+  withCodes,
+  type DocumentCodes,
+} from '@/services/documentCodes';
+import { certificateProblem } from '@/services/ocr/certificate';
 import { toFileUri } from '@/services/fileUtils';
 import { cropImage } from '@/services/cropperBridge';
 import { isPdfFile, extractTextFromPdf } from '@/services/pdfExtractor';
@@ -596,11 +604,11 @@ export default function EditDocumentScreen() {
   async function runOcrOnNewPage(localPath: string, currentDoc: DocType) {
     try {
       // Pagină nou-adăugată — niciodată lock-uită; lăsăm auto-rotate să încerce
-      const { text, rotated } = await ocrWithAutoRotate(localPath, false);
-      if (!text.trim()) return;
-      const detectedType = detectDocumentType(text);
+      const codes = await readDocumentCodes(localPath);
+      const { text, layoutText, rotated } = await ocrWithAutoRotate(localPath, false);
+      if (!text.trim() && !codes.policy) return;
+      const detectedType = codes.policy ? 'rca' : detectDocumentType(text);
       const info = extractDocumentInfo(text);
-      const summary = formatOcrSummary(text, info);
       const finalType =
         detectedType && detectedType !== 'altul' && detectedType !== 'custom'
           ? detectedType
@@ -609,6 +617,7 @@ export default function EditDocumentScreen() {
       // nu scriem niciodată expiry_date — chiar dacă OCR găsește o dată,
       // probabil e data emiterii, nu o expirare reală.
       const allowExpiry = !NO_EXPIRY_DOC_TYPES.has(finalType);
+      const summary = isCarPaper(finalType) ? '' : formatOcrSummary(text, info);
       const updates: Parameters<typeof updateDocument>[1] = {
         type: finalType,
         issue_date: info.issue_date ?? currentDoc.issue_date,
@@ -616,12 +625,10 @@ export default function EditDocumentScreen() {
         note: !currentDoc.note && summary ? summary : currentDoc.note,
         file_path: currentDoc.file_path,
         auto_delete: currentDoc.auto_delete,
+        ...(isCarPaper(finalType)
+          ? readAddedCarPage(currentDoc, finalType, { text, layoutText, codes })
+          : {}),
       };
-      // Data ITP citită acum de pe ștampilă se scrie direct în DB → marcheaz-o
-      // „de verificat" chiar dacă userul iese fără Salvează.
-      if (finalType === 'talon' && allowExpiry && info.expiry_date) {
-        updates.metadata = { ...(currentDoc.metadata ?? {}), [ITP_REVIEW_KEY]: '1' };
-      }
       await updateDocument(currentDoc.id, updates);
       const existingOcr = currentDoc.ocr_text ?? '';
       await setDocumentOcrText(
@@ -638,7 +645,9 @@ export default function EditDocumentScreen() {
           expiryDateRef.current = updated.expiry_date;
         }
         if (!note && updated.note) setNote(updated.note);
-        if (updated.metadata) setMetadata(prev => ({ ...updated.metadata!, ...prev }));
+        // Din formular rămâne ce a scris omul; doar valorile din codul QR / de bare îl corectează.
+        const exact = withCodes(finalType, { metadata: {} }, codes).metadata;
+        setMetadata(prev => ({ ...updated.metadata, ...prev, ...exact }));
       }
       if (rotated) setRotatedUris({});
     } catch {
@@ -655,18 +664,22 @@ export default function EditDocumentScreen() {
     setOcrLoading(true);
     try {
       const texts: string[] = [];
+      const layouts: string[] = [];
+      const pageCodes: DocumentCodes[] = [];
       let anyRotated = false;
       for (const page of allPages) {
         try {
+          pageCodes.push(await readDocumentCodes(page.file_path));
           if (isPdfFile(page.file_path)) {
             const pdfText = await extractTextFromPdf(toFileUri(page.file_path));
             if (pdfText.trim()) texts.push(pdfText);
           } else {
-            const { text, rotated } = await ocrWithAutoRotate(
+            const { text, layoutText, rotated } = await ocrWithAutoRotate(
               page.file_path,
               page.orientation_locked
             );
             if (text.trim()) texts.push(text);
+            if (layoutText) layouts.push(layoutText);
             if (rotated) anyRotated = true;
           }
         } catch {
@@ -676,24 +689,33 @@ export default function EditDocumentScreen() {
       if (anyRotated) setRotatedUris({});
 
       const combinedText = texts.join('\n');
-      if (!combinedText.trim()) {
+      const codes = mergeCodes(pageCodes);
+      if (!combinedText.trim() && !codes.policy) {
         Alert.alert('OCR', 'Nu s-a putut extrage text din imagini.');
         return;
       }
 
       const info = extractDocumentInfo(combinedText);
-      const summary = formatOcrSummary(combinedText, info);
-      const detectedType = detectDocumentType(combinedText);
+      const detectedType = codes.policy ? 'rca' : detectDocumentType(combinedText);
       const typeChanged =
         detectedType &&
         detectedType !== 'altul' &&
         detectedType !== 'custom' &&
         detectedType !== doc?.type;
       const effectiveType = (typeChanged ? detectedType : doc?.type) ?? 'altul';
-      const extracted = extractFieldsForType(effectiveType, combinedText);
+      const extracted = withCodes(
+        effectiveType,
+        extractFieldsForType(effectiveType, combinedText, layouts.join('\n')),
+        codes
+      );
       const allowExpiry = !NO_EXPIRY_DOC_TYPES.has(effectiveType as DocumentType);
-      const newExpiry = allowExpiry ? (extracted.expiry_date ?? info.expiry_date) : undefined;
-      const newIssue = extracted.issue_date ?? info.issue_date;
+      const { issue_date: newIssue, expiry_date: newExpiry } = datesFor(
+        effectiveType,
+        extracted,
+        info
+      );
+
+      const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(combinedText, info);
 
       const found: string[] = [];
       Object.entries(extracted.metadata)
@@ -724,7 +746,11 @@ export default function EditDocumentScreen() {
                 }
                 if (newIssue) setIssueDate(newIssue);
                 if (!note && summary) setNote(summary);
-                setMetadata(prev => ({ ...extracted.metadata, ...prev }));
+                // Talon, CIV, RCA: citite după cod, deci corectează și ce era completat greșit.
+                const exact = isCarPaper(effectiveType);
+                setMetadata(prev =>
+                  exact ? { ...prev, ...extracted.metadata } : { ...extracted.metadata, ...prev }
+                );
                 await setDocumentOcrText(doc!.id, combinedText);
                 const updated = await getDocumentById(doc!.id);
                 setDoc(updated);
@@ -769,6 +795,11 @@ export default function EditDocumentScreen() {
 
   const handleSave = async () => {
     if (!doc || blockIfReadOnly()) return;
+    const problem = certificateProblem(type, metadata);
+    if (problem) {
+      Alert.alert('Verifică seria de șasiu', problem);
+      return;
+    }
     setSaving(true);
     try {
       // ocr_text NU se include — e gestionat exclusiv prin setDocumentOcrText

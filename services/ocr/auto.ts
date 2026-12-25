@@ -1,114 +1,67 @@
 import { extractPlateNumber } from '../ocr';
 import type { ExtractResult } from './types';
-import { findDateNear, mmYyyyToSortKey } from './utils';
+import { certificateFields, isoToRo, readCertificateCodes } from './certificate';
+import { findDateNear, findPolicyPeriod, mmYyyyToSortKey } from './utils';
 import { detectInsurer, detectInsurerFromPolicyNumber } from './insurers';
 
 // ─── TALON (Certificat de Înmatriculare) ─────────────────────────────────────
 // IMPORTANT: talonul NU expiră. expiry_date = data ITP din ștampila RAR.
 
-export function extractTalonDoc(text: string): ExtractResult {
-  const meta: Record<string, string> = {};
-
-  const plate = extractPlateNumber(text);
+export function extractTalonDoc(text: string, layoutText = ''): ExtractResult {
+  const codes = readCertificateCodes(text, layoutText);
+  const meta = certificateFields('talon', text, layoutText);
+  // Rubrica A lipită de alt text: rămâne căutarea după formatul numărului.
+  const plate = meta['plate'] ?? extractPlateNumber(text);
   if (plate) meta['plate'] = plate;
 
-  // VIN: 17 caractere alfanumerice (câmp E sau standalone)
-  const vin =
-    text.match(/\bE\s*[:\s]\s*([A-HJ-NPR-Z0-9]{17})\b/i) ?? text.match(/\b([A-HJ-NPR-Z0-9]{17})\b/);
-  if (vin) meta['vin'] = vin[1];
+  // Inspecția următoare e mereu după emiterea talonului: o dată mai veche e a altei rubrici.
+  const printed = [codes.firstRegistration, codes.registeredOn, codes.issuedOn]
+    .filter((d): d is string => !!d)
+    .sort()
+    .pop();
+  const itpIso = findItpDate(text, printed) ?? findItpDate(layoutText, printed);
+  if (itpIso) meta['itp_expiry_date'] = isoToRo(itpIso);
 
-  // D.1 = marcă / tip
-  const d1 = text.match(/D\.?1\s*[:\s]*\n?\s*([A-Z][A-Z \-\/]{1,40})/im);
-  if (d1) {
-    const parts = d1[1].trim().split(/\s*\/\s*/);
-    meta['marca'] = parts[0].trim();
-    if (parts[1]) meta['model'] = parts[1].trim();
-  }
+  // Data documentului = emiterea certificatului (I.1), nu prima înmatriculare (B).
+  return {
+    metadata: meta,
+    expiry_date: itpIso,
+    issue_date: codes.issuedOn ?? codes.registeredOn,
+  };
+}
 
-  // ITP — prioritate 0: "Data urmatoarei inspectii tehnice ZZ.LL.AAAA"
-  let itpIso: string | undefined;
+/** Data următoarei inspecții tehnice, din tabelul de pe anexă. */
+function findItpDate(text: string, after = ''): string | undefined {
+  // Data completă de sub eticheta tabelului; la mai multe rânduri, ultima inspecție e cea mai târzie.
+  const table = text.match(/data\s+urm[\s\S]*/i)?.[0] ?? '';
+  const full = [
+    ...table.matchAll(/(0[1-9]|[12]\d|3[01])[.\/-](0[1-9]|1[0-2])[.\/-](20\d{2})(?!\d)/g),
+  ]
+    .map(m => `${m[3]}-${m[2]}-${m[1]}`)
+    .filter(iso => iso > after);
+  if (full.length > 0) return full.sort()[full.length - 1];
 
-  const explicitItpMatch = text.match(
-    /data\s+urm[^\d]{0,80}(0[1-9]|[12]\d|3[01])[.\/-](0[1-9]|1[0-2])[.\/-](20\d{2})/i
+  // Altfel luna și anul de pe ștampilă, lângă ITP / RAR. Nu și „12.2027" din mijlocul unei date complete.
+  // Fără fallback pe LL/AAAA „orfane": pe talon prindea orice dată, iar maximul devenea scadența ITP.
+  const month = '(?<!\\d[.\\/-]?)(0[1-9]|1[0-2])\\s*[.\\/\\s]\\s*(20\\d{2})';
+  const stamp = 'ITP|INSPEC[TȚ]IE|RAR';
+  const best = [
+    ...text.matchAll(new RegExp(`(?:${stamp})[^\\n]{0,30}\\n?\\s*${month}`, 'gi')),
+    ...text.matchAll(new RegExp(`${month}\\s*[^\\n]{0,20}(?:${stamp})`, 'gi')),
+  ].reduce<RegExpMatchArray | undefined>(
+    (max, m) => (!max || mmYyyyToSortKey(m[1], m[2]) > mmYyyyToSortKey(max[1], max[2]) ? m : max),
+    undefined
   );
-  if (explicitItpMatch) {
-    const [, dd, mm, yyyy] = explicitItpMatch;
-    itpIso = `${yyyy}-${mm}-${dd}`;
-    meta['itp_expiry_date'] = `${dd}.${mm}.${yyyy}`;
-  } else {
-    // ITP — prioritate 1/2: colectează MM/YYYY sau MM.YYYY și ia maximul.
-    const allMmYyyy: { mm: string; yyyy: string }[] = [];
-
-    const itpKwMatches = [
-      ...text.matchAll(
-        /(?:ITP|INSPEC[TȚ]IE|RAR)[^\n]{0,30}\n?\s*(0[1-9]|1[0-2])\s*[.\/\s]\s*(20\d{2})/gi
-      ),
-      ...text.matchAll(
-        /(0[1-9]|1[0-2])\s*[.\/\s]\s*(20\d{2})\s*[^\n]{0,20}(?:ITP|INSPEC[TȚ]IE|RAR)/gi
-      ),
-    ];
-    for (const m of itpKwMatches) {
-      allMmYyyy.push({ mm: m[1], yyyy: m[2] });
-    }
-
-    // Fără fallback pe LL/AAAA „orfane" (fără ITP/RAR lângă): pe talon prindea
-    // orice dată, iar maximul ales devenea scadența ITP. Mai bine câmp gol +
-    // bannerul „Completează data ITP" decât o dată falsă.
-
-    if (allMmYyyy.length > 0) {
-      const best = allMmYyyy.reduce((prev, cur) =>
-        mmYyyyToSortKey(cur.mm, cur.yyyy) > mmYyyyToSortKey(prev.mm, prev.yyyy) ? cur : prev
-      );
-      const lastDay = new Date(parseInt(best.yyyy), parseInt(best.mm), 0).getDate();
-      const dd = String(lastDay).padStart(2, '0');
-      itpIso = `${best.yyyy}-${best.mm}-${dd}`;
-      meta['itp_expiry_date'] = `${dd}.${best.mm}.${best.yyyy}`;
-    }
-  }
-
-  return { metadata: meta, expiry_date: itpIso };
+  if (!best) return undefined;
+  const lastDay = new Date(Number(best[2]), Number(best[1]), 0).getDate();
+  return `${best[2]}-${best[1]}-${String(lastDay).padStart(2, '0')}`;
 }
 
 // ─── CARTE AUTO (CIV) ────────────────────────────────────────────────────────
 
-/**
- * Extrage VIN (17 caractere, fără I/O/Q) dintr-un text. Tolerează spații/liniuțe
- * din OCR.
- */
-export function extractVinFromText(text: string): string | null {
-  const VIN_CHAR = '[A-HJ-NPR-Z0-9]';
-  const VIN17 = `(?:${VIN_CHAR}[\\s\\-]?){17}`;
-
-  const labelPatterns: RegExp[] = [
-    new RegExp(
-      `num[ăa]r(?:ul)?\\s*de\\s*identificare(?:\\s*al)?(?:\\s*vehiculului)?[\\s:.\\-]*(${VIN17})`,
-      'i'
-    ),
-    new RegExp(`\\bNIV\\b[\\s:.\\-]*(${VIN17})`, 'i'),
-    new RegExp(`(?:^|[\\s|])E[\\s.:]+(${VIN17})`, 'mi'),
-    new RegExp(`\\bVIN\\b[\\s:.\\-]*(${VIN17})`, 'i'),
-  ];
-
-  for (const re of labelPatterns) {
-    const m = text.match(re);
-    if (m) {
-      const clean = m[1].replace(/[\s\-]/g, '').toUpperCase();
-      if (clean.length === 17) return clean;
-    }
-  }
-
-  const fallback = text.match(new RegExp(`\\b(${VIN_CHAR}{17})\\b`));
-  return fallback ? fallback[1].toUpperCase() : null;
-}
-
-export function extractCarteAuto(text: string): ExtractResult {
-  const meta: Record<string, string> = {};
-
-  const vin = extractVinFromText(text);
-  if (vin) meta['vin'] = vin;
-
+export function extractCarteAuto(text: string, layoutText = ''): ExtractResult {
   // CIV nu expiră și nu conține placa (placa e doar pe talon).
-  return { metadata: meta };
+  return { metadata: certificateFields('carte_auto', text, layoutText) };
 }
 
 // ─── RCA ─────────────────────────────────────────────────────────────────────
@@ -169,17 +122,19 @@ export function extractRca(text: string): ExtractResult {
     }
   }
 
-  // Date validitate
-  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|data\s*expir|p[âa]n[ăa]\s*la/i);
-  const issue = findDateNear(
-    text,
-    /data\s*emit|data\s*[îi]nchei|[îi]ncepere\s*valabilitate|valabil\s*de\s*la|[îi]ncepere\s*risc/i
-  );
-
-  // valid_from ca string afișabil ZZ.LL.AAAA
-  if (issue) {
-    meta['valid_from'] = issue.replace(/-/g, '.').replace(/(\d{4})\.(\d{2})\.(\d{2})/, '$3.$2.$1');
-  }
+  const period = findPolicyPeriod(text);
+  const expiry =
+    period?.to ??
+    findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|data\s*expir|p[âa]n[ăa]\s*la/i);
+  // Emiterea e de obicei înaintea începutului: nu ține loc de „valabil de la".
+  const issue = findDateNear(text, /data\s*(?:emit|[îi]nchei|eliber)|emis[ăa]?\s*(?:la|[îi]n)/i);
+  const start =
+    period?.from ??
+    findDateNear(
+      text,
+      /[îi]ncep(?:e|ere|ut)\S*\s*(?:de\s*)?(?:valabilit|risc)|valabil[ăa]?\s*de\s*la/i
+    );
+  if (start && start !== expiry) meta['valid_from'] = isoToRo(start);
 
   return { metadata: meta, expiry_date: expiry, issue_date: issue };
 }

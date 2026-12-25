@@ -17,6 +17,7 @@ import {
   canHandOff,
   loadOwnerOptions,
   loadVehicleHandoff,
+  missingFields,
   ownerFields,
   sendRcaHandoff,
   vehicleFields,
@@ -81,6 +82,7 @@ export default function OfertaRcaScreen() {
 
   const owner = loaded?.owners.find(o => o.key === ownerKey)?.owner ?? null;
   const ready = loaded !== null && canHandOff(loaded.data);
+  const missing = loaded ? missingFields(loaded.data) : [];
 
   async function send() {
     if (!loaded || sending) return;
@@ -147,22 +149,41 @@ export default function OfertaRcaScreen() {
           </Text>
           <SurfaceCard style={styles.card}>{renderFields(vehicleFields(loaded.data))}</SurfaceCard>
 
+          {missing.length > 0 ? (
+            <>
+              <Text style={[styles.section, { color: palette.textSecondary }]}>
+                NU LE AVEM ÎN DOSAR
+              </Text>
+              <SurfaceCard style={styles.card}>
+                {missing.map(f => (
+                  <View key={f.label} style={styles.missing}>
+                    <Text style={[styles.optionName, { color: palette.text }]}>{f.label}</Text>
+                    <Text style={[styles.hint, { color: palette.textSecondary }]}>{f.value}</Text>
+                  </View>
+                ))}
+                <Text style={[styles.hint, styles.missing, { color: palette.textSecondary }]}>
+                  Le poți completa și direct pe asigra.ro.
+                </Text>
+              </SurfaceCard>
+            </>
+          ) : null}
+
           <Text style={[styles.section, { color: palette.textSecondary }]}>
             PROPRIETARUL DIN TALON (OPȚIONAL)
           </Text>
           <SurfaceCard style={styles.card}>
             {[{ key: null, name: 'Completez eu pe asigra.ro' }, ...loaded.owners].map(o => {
               const selected = o.key === ownerKey;
-              const missing = 'owner' in o && o.owner === null;
+              const incomplete = 'owner' in o && o.owner === null;
               return (
                 <Pressable
                   key={o.key ?? 'none'}
-                  disabled={missing}
+                  disabled={incomplete}
                   onPress={() => setOwnerKey(o.key)}
                   accessibilityRole="radio"
-                  accessibilityState={{ checked: selected, disabled: missing }}
+                  accessibilityState={{ checked: selected, disabled: incomplete }}
                   accessibilityLabel={o.name}
-                  style={[styles.option, missing && styles.disabled]}
+                  style={[styles.option, incomplete && styles.disabled]}
                 >
                   <Ionicons
                     name={selected ? 'radio-button-on' : 'radio-button-off'}
@@ -171,7 +192,7 @@ export default function OfertaRcaScreen() {
                   />
                   <View style={styles.optionText}>
                     <Text style={[styles.optionName, { color: palette.text }]}>{o.name}</Text>
-                    {missing ? (
+                    {incomplete ? (
                       <Text style={[styles.hint, { color: palette.textSecondary }]}>
                         {o.key?.startsWith('company:')
                           ? 'Adaugă CUI-ul firmei ca să o poți alege'
@@ -225,6 +246,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingVertical: 8,
   },
+  missing: { paddingVertical: 8, gap: 2 },
   optionText: { flex: 1 },
   optionName: { fontSize: 15 },
   hint: { fontSize: 13, lineHeight: 18 },

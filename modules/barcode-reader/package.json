@@ -1,0 +1,7 @@
+{
+  "name": "barcode-reader",
+  "version": "1.0.0",
+  "description": "Reads QR codes and barcodes from an image file (Vision on iOS, ML Kit on Android)",
+  "main": "src/index",
+  "types": "src/index"
+}

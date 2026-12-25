@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.ax.documente'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.barcodereader"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // Modelul vine în aplicație: citirea merge și fără internet, fără Google Play Services.
+  implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+}

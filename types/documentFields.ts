@@ -94,6 +94,11 @@ export const DOCUMENT_FIELDS: Partial<Record<DocumentType, FieldDef[]>> = {
     { key: 'model', label: 'Model', placeholder: 'Golf' },
     { key: 'vin', label: 'Serie șasiu (VIN)', placeholder: 'WVWZZZ1JZ3W386752' },
     { key: 'category', label: 'Categorie (J)', placeholder: 'M1 / N1 / L3e...' },
+    {
+      key: 'data_prima_inmatriculare',
+      label: 'Prima înmatriculare (B)',
+      placeholder: '15.03.2016',
+    },
     { key: 'an_fabricatie', label: 'An fabricație', placeholder: '2020', keyboardType: 'numeric' },
     {
       key: 'combustibil',
@@ -125,15 +130,18 @@ export const DOCUMENT_FIELDS: Partial<Record<DocumentType, FieldDef[]>> = {
       keyboardType: 'numeric',
     },
     { key: 'culoare', label: 'Culoare (R)', placeholder: 'Gri' },
+    // Rubrica Y există doar pe taloanele vechi; altfel seria e pe CIV.
+    { key: 'serie_civ', label: 'Serie CIV (Y, pe talonul vechi)', placeholder: 'A123456' },
   ],
 
   carte_auto: [
     // CIV nu expiră niciodată. Placa NU apare pe CIV — e doar pe talon.
     // CIV-ul are aceleași coduri EU ca talonul (D.1, D.2, E, F.1, J, P.1-3, R, S.1).
     // Util când userul are doar CIV-ul (ex. mașină nou cumpărată, înainte de înmatriculare).
+    { key: 'serie_civ', label: 'Serie CIV', placeholder: 'A123456' },
     { key: 'vin', label: 'Serie șasiu / NIV (E)', placeholder: 'WVWZZZ1JZ3W386752' },
     { key: 'marca', label: 'Marca (D.1)', placeholder: 'VOLKSWAGEN' },
-    { key: 'model', label: 'Tipul / Model (D.2)', placeholder: 'GOLF' },
+    { key: 'model', label: 'Model (D.3)', placeholder: 'GOLF' },
     { key: 'an_fabricatie', label: 'An fabricație', placeholder: '2020', keyboardType: 'numeric' },
     { key: 'category', label: 'Categorie (J)', placeholder: 'M1 / N1 / L3e...' },
     { key: 'combustibil', label: 'Combustibil (P.3)', placeholder: 'Benzină / Motorină...' },

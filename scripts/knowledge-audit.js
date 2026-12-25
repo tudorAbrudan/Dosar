@@ -39,6 +39,7 @@ const ENTRIES = {
     appKnowledge: { required: false },
     insuranceOffers: { required: true, keywords: ['asigra.ro'] },
     insuranceHandoff: { required: true, keywords: ['Oferte RCA'] },
+    documentCodes: { required: true, keywords: ['Carte Verde', 'codul QR'] },
     backup: { required: true, keywords: ['backup', 'export'] },
     // Helper intern: „Înapoi” revine pe ecranul sursă (vezi cross-tab-back-audit).
     backNavigation: { required: false },
@@ -132,6 +133,7 @@ const ENTRIES = {
     shareIntentIngest: { required: false },
     shareIntentFallback: { required: false },
     vehicleDocChecks: { required: false },
+    vin: { required: false },
   },
   screens: {
     index: { required: true, keywords: ['Acasă', 'Home'] },

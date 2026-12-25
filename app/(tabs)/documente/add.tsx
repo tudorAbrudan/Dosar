@@ -30,7 +30,20 @@ import {
   detectDocumentType,
   formatOcrSummary,
 } from '@/services/ocr';
-import { extractFieldsForType, isKnownUtilitySupplier } from '@/services/ocrExtractors';
+import {
+  extractFieldsForType,
+  isKnownUtilitySupplier,
+  datesFor,
+  isCarPaper,
+} from '@/services/ocrExtractors';
+import {
+  mergeCodes,
+  readDocumentCodes,
+  vehicleOfPolicy,
+  withCodes,
+  type DocumentCodes,
+} from '@/services/documentCodes';
+import { certificateProblem } from '@/services/ocr/certificate';
 import { reconstructLayout } from '@/services/ocrLayout';
 import { toRelativePath } from '@/services/fileUtils';
 import {
@@ -194,6 +207,8 @@ export default function AddDocumentScreen() {
   const [pages, setPages] = useState<{ uri: string; localPath: string }[]>([]);
   const ocrTextsRef = useRef<Map<string, string>>(new Map());
   const ocrStructuredTextsRef = useRef<Map<string, string>>(new Map());
+  /** Codurile QR / de bare citite de pe fiecare pagină (polița RCA, seria CIV). */
+  const codesRef = useRef<Map<string, DocumentCodes>>(new Map());
   const [liveOcrText, setLiveOcrText] = useState('');
   const [loading, setLoading] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -384,11 +399,54 @@ export default function AddDocumentScreen() {
     setPickerCategory(best.entityType);
   }
 
+  // ── Coduri QR / de bare ───────────────────────────────────────────────────
+
+  async function scanCodes(localPath: string) {
+    codesRef.current.set(localPath, await readDocumentCodes(localPath));
+  }
+
+  /** Tipul spus de cod: o Carte Verde e o poliță RCA, dacă omul n-a ales alt tip. */
+  function typeFromCodes(): DocumentType | null {
+    const isPolicy = !!mergeCodes(codesRef.current.values()).policy;
+    const allowed = !userManuallySetTypeRef.current && contextVisibleDocTypes.includes('rca');
+    return isPolicy && allowed ? 'rca' : null;
+  }
+
+  /** Peste ce au completat OCR-ul și AI-ul: valorile din cod sunt exacte. */
+  function applyCodes(currentType: DocumentType) {
+    const codes = mergeCodes(codesRef.current.values());
+    const docType = typeFromCodes() ?? currentType;
+    const exact = withCodes(docType, { metadata: {} }, codes);
+    if (Object.keys(exact.metadata).length === 0) return;
+    if (docType !== currentType) {
+      setType(docType);
+      setCustomTypeId(null);
+    }
+    setMetadata(prev => ({ ...prev, ...exact.metadata }));
+    if (exact.expiry_date) {
+      setExpiryDate(exact.expiry_date);
+      expiryDateRef.current = exact.expiry_date;
+    }
+    if (docType === 'rca' && codes.policy) void linkPolicyVehicle(codes.policy);
+  }
+
+  async function linkPolicyVehicle(policy: NonNullable<DocumentCodes['policy']>) {
+    const vehicleOfDoc = vehicleOfPolicy(policy, vehicles, await getVehicleIdentifiers());
+    if (!vehicleOfDoc) return;
+    setEntityLinks(prev =>
+      prev.some(l => l.entityType === 'vehicle')
+        ? prev
+        : [...prev, { entityType: 'vehicle', entityId: vehicleOfDoc }]
+    );
+    setPickerCategory('vehicle');
+  }
+
   // ── OCR ──────────────────────────────────────────────────────────────────
 
   async function runOcrOnImage(localPath: string, skipLoadingState = false) {
     if (!skipLoadingState) setOcrLoading(true);
     try {
+      await scanCodes(localPath);
       let { text, rawBlocks } = await extractText(localPath);
 
       // Încearcă mereu toate cele 3 rotații și alege orientarea cu cel mai mult text.
@@ -432,6 +490,7 @@ export default function AddDocumentScreen() {
       if (!text.trim()) {
         ocrTextsRef.current.delete(localPath);
         ocrStructuredTextsRef.current.delete(localPath);
+        applyCodes(type);
         return;
       }
 
@@ -444,7 +503,7 @@ export default function AddDocumentScreen() {
       );
       setLiveOcrText(structuredCombined);
 
-      const detectedType = detectDocumentType(text);
+      const detectedType = typeFromCodes() ?? detectDocumentType(text);
       if (
         detectedType &&
         detectedType !== 'altul' &&
@@ -458,13 +517,13 @@ export default function AddDocumentScreen() {
 
       const info = extractDocumentInfo(text);
       const docType = detectedType ?? type;
-      const extracted = extractFieldsForType(docType, text);
+      const extracted = extractFieldsForType(docType, text, structured);
 
       // Dacă auto-detecția a schimbat tipul, extrage și câmpurile pentru tipul selectat de user
       // ca să nu rămână câmpuri predefinite goale (ex: VIN la carte_auto)
       const finalMeta: Record<string, string> =
         detectedType && detectedType !== type
-          ? { ...extractFieldsForType(type, text).metadata, ...extracted.metadata }
+          ? { ...extractFieldsForType(type, text, structured).metadata, ...extracted.metadata }
           : extracted.metadata;
 
       if (Object.keys(finalMeta).length > 0) {
@@ -473,28 +532,18 @@ export default function AddDocumentScreen() {
       // Pentru tipuri permanente (certificate stare civilă, diplome, acte
       // proprietate etc.) NU completăm expiry_date — chiar dacă OCR găsește
       // o dată în document, e probabil data emiterii, nu o expirare reală.
-      const allowExpiryHere = !isNoExpiryType(docType);
-      if (extracted.expiry_date && allowExpiryHere) {
-        setExpiryDate(extracted.expiry_date);
-        expiryDateRef.current = extracted.expiry_date;
-      } else if (
-        info.expiry_date &&
-        !expiryDateRef.current &&
-        allowExpiryHere &&
-        docType !== 'talon'
-      ) {
-        setExpiryDate(info.expiry_date);
-        expiryDateRef.current = info.expiry_date;
+      const dates = datesFor(docType, extracted, info);
+      if (dates.expiry_date && (extracted.expiry_date || !expiryDateRef.current)) {
+        setExpiryDate(dates.expiry_date);
+        expiryDateRef.current = dates.expiry_date;
       }
-      if (extracted.issue_date) {
-        setIssueDate(extracted.issue_date);
-        issueDateRef.current = extracted.issue_date;
-      } else if (info.issue_date && !issueDateRef.current) {
-        setIssueDate(info.issue_date);
-        issueDateRef.current = info.issue_date;
+      if (dates.issue_date && (extracted.issue_date || !issueDateRef.current)) {
+        setIssueDate(dates.issue_date);
+        issueDateRef.current = dates.issue_date;
       }
+      applyCodes(docType);
 
-      const summary = formatOcrSummary(text, info);
+      const summary = isCarPaper(docType) ? '' : formatOcrSummary(text, info);
       if (summary) {
         setNote(prev => prev || summary);
       }
@@ -529,7 +578,7 @@ export default function AddDocumentScreen() {
    */
   function autoAiDocType(text: string): DocumentType {
     if (params.restrict_to === 'medical') return type;
-    return detectDocumentType(text) ?? type;
+    return typeFromCodes() ?? detectDocumentType(text) ?? type;
   }
 
   async function runAiOcrMapper(combinedOcrText: string, docType: DocumentType) {
@@ -576,7 +625,12 @@ export default function AddDocumentScreen() {
       };
 
       // DOAR text: poza pleacă la AI numai când userul apasă „Trimite documentul la AI".
-      const result = await mapOcrWithAi(combinedOcrText, availableEntities);
+      const result = await mapOcrWithAi(
+        combinedOcrText,
+        availableEntities,
+        undefined,
+        Array.from(ocrTextsRef.current.values()).join('\n\n---\n\n')
+      );
 
       // Aplică tipul documentului dacă AI-ul l-a detectat
       if (
@@ -619,6 +673,7 @@ export default function AddDocumentScreen() {
         setIssueDate(result.issueDate);
         issueDateRef.current = result.issueDate;
       }
+      applyCodes(effectiveType);
 
       // Preset auto-ștergere 5 ani pentru facturi furnizori utilități
       const effectiveDocType = result.documentType ?? type;
@@ -795,6 +850,7 @@ export default function AddDocumentScreen() {
 
       const combined = fileNotes.join('\n___________\n');
       if (combined) setNote(combined);
+      applyCodes(resolvedType);
     } catch (e) {
       // Prin helperul comun: adaugă butonul „Deschide ghidul" când mesajul
       // trimite spre ghidul de cheie proprie (într-un Alert nativ, un URL scris
@@ -817,6 +873,8 @@ export default function AddDocumentScreen() {
       for (const page of pages) {
         if (isPdfFile(page.localPath)) {
           // ML Kit nu suportă PDF — încearcă extracție text
+          await scanCodes(page.localPath);
+          applyCodes(type);
           const text = await extractTextFromPdf(page.localPath);
           const pdfText = text.trim();
           const pdfDisplay = pdfText || '[PDF atașat – fișier tip imagine/scan, fără text extras]';
@@ -845,6 +903,7 @@ export default function AddDocumentScreen() {
     setPages(prev => prev.filter(p => p.localPath !== pageId));
     ocrTextsRef.current.delete(pageId);
     ocrStructuredTextsRef.current.delete(pageId);
+    codesRef.current.delete(pageId);
     setLiveOcrText(Array.from(ocrStructuredTextsRef.current.values()).join('\n\n---\n\n'));
   }
 
@@ -901,6 +960,8 @@ export default function AddDocumentScreen() {
       // Extragere text din PDF
       setOcrLoading(true);
       try {
+        await scanCodes(dest);
+        applyCodes(type);
         const text = await extractTextFromPdf(dest);
         const pdfText = text.trim();
         // Chiar dacă PDF-ul nu are text (scan), marcăm că există un PDF atașat
@@ -915,7 +976,7 @@ export default function AddDocumentScreen() {
               'PDF-ul pare a fi o scanare – textul extras este limitat. Poți folosi OCR manual pe imaginile atașate.'
             );
           }
-          const detectedType = detectDocumentType(text);
+          const detectedType = typeFromCodes() ?? detectDocumentType(text);
           if (
             detectedType &&
             detectedType !== 'altul' &&
@@ -932,22 +993,17 @@ export default function AddDocumentScreen() {
           if (Object.keys(fields.metadata).length > 0) {
             setMetadata(prev => ({ ...fields.metadata, ...prev }));
           }
-          const allowExpiryScan = !isNoExpiryType(effectiveType);
-          if (fields.expiry_date && !expiryDateRef.current && allowExpiryScan) {
-            setExpiryDate(fields.expiry_date);
-            expiryDateRef.current = fields.expiry_date;
-          } else if (info.expiry_date && !expiryDateRef.current && allowExpiryScan) {
-            setExpiryDate(info.expiry_date);
-            expiryDateRef.current = info.expiry_date;
+          const dates = datesFor(effectiveType, fields, info);
+          if (dates.expiry_date && !expiryDateRef.current) {
+            setExpiryDate(dates.expiry_date);
+            expiryDateRef.current = dates.expiry_date;
           }
-          if (fields.issue_date && !issueDateRef.current) {
-            setIssueDate(fields.issue_date);
-            issueDateRef.current = fields.issue_date;
-          } else if (info.issue_date && !issueDateRef.current) {
-            setIssueDate(info.issue_date);
-            issueDateRef.current = info.issue_date;
+          if (dates.issue_date && !issueDateRef.current) {
+            setIssueDate(dates.issue_date);
+            issueDateRef.current = dates.issue_date;
           }
-          const summary = formatOcrSummary(pdfText, info);
+          applyCodes(effectiveType);
+          const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(pdfText, info);
           if (summary) {
             setNote(prev => prev || summary);
           }
@@ -1133,6 +1189,11 @@ export default function AddDocumentScreen() {
   // ── Submit ────────────────────────────────────────────────────────────────
 
   async function handleSubmit() {
+    const problem = certificateProblem(type, metadata);
+    if (problem) {
+      Alert.alert('Verifică seria de șasiu', problem);
+      return;
+    }
     if (duplicateDoc) {
       const typeName = getDocumentLabel(duplicateDoc, customTypes);
       const action = await new Promise<'save' | 'update' | null>(resolve => {
@@ -1483,11 +1544,17 @@ export default function AddDocumentScreen() {
             setTypeManual(value);
             setCustomTypeId(null);
             setMetadata({});
-            if (combinedText.trim().length > 0) {
-              const extracted = extractFieldsForType(value, combinedText);
-              if (Object.keys(extracted.metadata).length > 0) {
-                setMetadata(extracted.metadata);
-              }
+            const extracted = withCodes(
+              value,
+              extractFieldsForType(
+                value,
+                combinedText,
+                Array.from(ocrStructuredTextsRef.current.values()).join('\n\n---\n\n')
+              ),
+              mergeCodes(codesRef.current.values())
+            );
+            if (Object.keys(extracted.metadata).length > 0) {
+              setMetadata(extracted.metadata);
             }
             setTypePickerVisible(false);
           }}

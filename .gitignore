@@ -40,6 +40,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+modules/*/android/build/
 .worktrees/
 
 # Claude Code — setări personale + worktree-uri de agent (nu se comit)

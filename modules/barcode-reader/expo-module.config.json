@@ -1,0 +1,10 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["BarcodeReaderModule"],
+    "podspecPath": "BarcodeReader.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.barcodereader.BarcodeReaderModule"]
+  }
+}

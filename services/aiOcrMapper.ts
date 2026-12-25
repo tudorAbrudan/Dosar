@@ -9,7 +9,7 @@
  */
 
 import { sendAiRequest, sendAiRequestWithImage } from './aiProvider';
-import { extractPlateNumber, extractUtilityInvoiceInfo } from './ocr';
+import { detectDocumentType, extractPlateNumber, extractUtilityInvoiceInfo } from './ocr';
 import type { DocumentType, EntityType, UtilityType } from '@/types';
 import {
   DOCUMENT_TYPE_LABELS,
@@ -18,6 +18,7 @@ import {
   STANDARD_DOC_TYPES,
 } from '@/types';
 import { buildClassifierCatalog } from './aiTypeRegistry';
+import { reconcileWithText } from './ocr/reconcile';
 
 // ─── Tipuri rezultat ──────────────────────────────────────────────────────────
 
@@ -333,10 +334,16 @@ export const STRUCTURED_NOTE_SPEC =
   `- alte tipuri: câmpurile cheie — identificatori, date, sume, părți implicate — format 'Câmp: Valoare'. Omite texte administrative și informații redundante.\n` +
   `LUNGIME: pentru tipurile medicale (analize_medicale, reteta_medicala, scrisoare_medicala, bilet_externare, imagistica, fisa_consultatie, bilet_trimitere, vaccin_persoana) include TOT conținutul clinic, FĂRĂ limită de rânduri. Pentru restul tipurilor: max 20 rânduri. null dacă OCR-ul nu conține nimic util.`;
 
+/**
+ * @param ocrText textul așezat pe rânduri după poziție (pleacă la AI)
+ * @param rawText textul brut al OCR-ului (rămâne pe telefon): din el se citesc rubricile care corectează
+ *   răspunsul
+ */
 export async function mapOcrWithAi(
   ocrText: string,
   entities: AvailableEntities,
-  imageBase64?: string
+  imageBase64?: string,
+  rawText = ''
 ): Promise<AiOcrResult> {
   // Folosim indecși numerici în loc de ID-uri reale — previne exfiltrarea ID-urilor
   const { entityContext, indexToId } = buildEntityContext(entities);
@@ -385,7 +392,7 @@ VEHICULE — distincție critică:
   - Asiguratori români: Allianz, Groupama (prefix RO32V), Generali, Omniasig, Uniqa, Asirom, Grawe, Signal Iduna, Euroins, Axeria, Certasig, Metropolitan.
   - Dacă asiguratorul NU apare explicit în text, detectează-l din prefixul numărului de poliță: RO32V→Groupama, RO/01/→Allianz, RO/GR→Grawe, RO/UN→Uniqa.
   - prima: suma totală plătită ("Primă de asigurare", "Total de plată", "De plată") — format "850.00"
-  - valid_from: data intrării în vigoare / începerea riscului (ZZ.LL.AAAA)
+  - valid_from: prima zi de valabilitate („de la" din „Valabilitate contract" sau din Cartea Verde), ZZ.LL.AAAA. NU data emiterii sau a încheierii, care e de obicei cu câteva zile înainte. Expirarea e la 1–12 luni minus o zi după ea.
   - marca_model: marca și modelul vehiculului asigurat
 
 IDENTITATE:
@@ -406,23 +413,26 @@ FACTURI (utilități și servicii):
 talon: Talonul românesc respectă formatul EU (Directiva 1999/37/CE) — fiecare câmp are un cod literă/cifră tipărit în stânga lui. Mapează STRICT după aceste coduri:
   - plate="B 123 ABC" — câmpul **A** „Număr de înmatriculare"
   - marca="VOLKSWAGEN" — câmpul **D.1** „Marca"
-  - model="GOLF" — câmpul **D.2** „Tipul" sau **D.3** „Denumirea comercială"
+  - model="GOLF" — câmpul **D.3** „Denumirea comercială" (doar dacă lipsește: **D.2** „Tipul")
   - vin="WVWZZZ1JZ3W386752" — câmpul **E** „Numărul de identificare al vehiculului" (NIV / VIN). Exact 17 caractere alfanumerice (niciodată I/O/Q). În talon e tipărit explicit cu prefixul „E.".
   - itp_expiry_date="ZZ.LL.AAAA" — data celei mai recente ștampile RAR din tabelul „INSPECȚII TEHNICE PERIODICE" (vezi „REGULI DATE")
   - category="M1" — câmpul **J** „Categoria vehiculului" (M1=autoturism, M2/M3=transport persoane, N1=utilitară ≤3.5t, N2=3.5-12t, N3≥12t, L3e=motocicletă, L7e=cvadriciclu, O=remorcă)
-  - an_fabricatie="2020" — câmpul „ANUL FABRICAȚIEI" sau „An fabricație" (4 cifre). NU folosi câmpul **B** (acela e „Data primei înmatriculări" — diferit de anul fabricației). Dacă nu apare explicit, derivă din poziția 10 a VIN-ului (mapping standard ISO 3779: A=1980 → Y=2000, 1=2001 → 9=2009, A=2010 → Y=2030).
+  - data_prima_inmatriculare="15.03.2016" — câmpul **B** „Data primei înmatriculări a vehiculului" (ZZ.LL.AAAA). NU folosi **I** (înmatricularea curentă) și nici **I.1** (emiterea certificatului), care pe o mașină cumpărată second-hand sau adusă din altă țară sunt mai noi.
+  - an_fabricatie="2016" — doar dacă scrie explicit „ANUL FABRICAȚIEI"; altfel anul din câmpul **B**. NU îl deduce din VIN.
+  - serie_civ="K123456" — seria cărții de identitate a vehiculului: câmpul **Y**, DOAR pe taloanele vechi (o literă + 6 cifre). Talonul nou nu o are: „Numărul certificatului: C01234567J" NU e seria CIV. Dacă nu există câmpul Y, omite cheia.
   - combustibil="Benzină" — câmpul **P.3** „Tipul de combustibil sau sursa de energie" (Benzină / Motorină / GPL / Electric / Hibrid / Hidrogen)
   - cilindree_cm3="1498" — câmpul **P.1** „Capacitatea cilindrică (cm³)". Doar cifre, fără unitate.
   - putere_kw="85" — câmpul **P.2** „Puterea netă maximă (kW)". Doar cifre, fără unitate. NU folosi CP — talonul EU exprimă puterea în kW (1 CP ≈ 0.7355 kW).
-  - masa_max_kg="1670" — câmpul **F.1** „Masă maximă tehnic admisibilă (kg)" (MMA). Doar cifre. NU folosi câmpul **G** (acela e „Masa vehiculului în serviciu", diferit de MMA).
+  - masa_max_kg="1670" — câmpul **F.1** „Masă maximă tehnic admisibilă (kg)" (MMA). Doar cifre. Câmpul **G**, tipărit chiar lângă, e „Masa vehiculului în serviciu", mereu mai mică: NU o folosi, nici dacă F.1 nu se citește.
   - nr_locuri="5" — câmpul **S.1** „Numărul de locuri pe scaune" (inclusiv șoferul)
   - culoare="Gri" — câmpul **R** „Culoarea vehiculului"
-  Atenție la confuziile uzuale: NU mapa câmpul **C** (proprietar), **H** (validitate înmatriculare), **I/I.1** (data primei înmatriculări), **K** (nr. omologare). Acestea NU sunt în lista de mai sus.
+  Atenție la confuziile uzuale: NU mapa câmpul **C** (proprietar), **H** (validitate înmatriculare), **I** (înmatricularea curentă), **I.1** (emiterea certificatului), **K** (nr. omologare). Acestea NU sunt în lista de mai sus. issueDate pentru talon = câmpul **I.1**.
 carte_auto: CIV-ul (Cartea de Identitate a Vehiculului) folosește aceleași coduri EU ca talonul nou. **NU conține număr de înmatriculare** — nu-l include chiar dacă apare ca însemnare ulterioară.
   - vin="WVWZZZ1JZ3W386752" — câmpul **E** „Numărul de identificare al vehiculului" / „NIV" (17 caractere, fără I/O/Q)
   - marca="VOLKSWAGEN" — câmpul **D.1** „Marca"
   - model="GOLF" — câmpul **D.2** „Tipul" / **D.3** „Denumirea comercială"
-  - an_fabricatie="2020" — câmpul „ANUL FABRICAȚIEI" sau derivat din poziția 10 a VIN-ului
+  - an_fabricatie="2020" — câmpul „ANUL FABRICAȚIEI". NU îl deduce din VIN.
+  - serie_civ="K123456" — seria cărții de identitate, tipărită lângă codul de bare (o literă + 6 cifre)
   - category="M1" — câmpul **J** „Categoria"
   - combustibil="Benzină" — câmpul **P.3** „Tipul de combustibil"
   - cilindree_cm3="1498" — câmpul **P.1** „Capacitatea cilindrică (cm³)", doar cifre
@@ -504,7 +514,7 @@ asigurare_profesionala: policy_number="RCP/2024/001234", insurer="Allianz" (asig
 - expiryDate: data expirării documentului (YYYY-MM-DD). PUNE OBLIGATORIU null pentru documentele care NU expiră niciodată: ${Array.from(NO_EXPIRY_DOC_TYPES).join(', ')}, buletin (expiryDate e separat, extras din MRZ). Pentru aceste tipuri, chiar dacă găsești o dată în document (de obicei data emiterii), NU o pune în expiryDate.
 - Pentru "talon": expiryDate = data ULTIMEI inspecții tehnice efectuate, citită de pe ȘTAMPILA CEA MAI DE JOS DIN TABEL.
   ━━━ REGULĂ FUNDAMENTALĂ ITP — STRICT ━━━
-  Pe un talon există: câmpul B (emitere talon), câmpurile I/I.1 (data primei înmatriculări), tabel ITP cu 4-5 rânduri (primul tipărit, restul completate manual la fiecare inspecție prin ȘTAMPILĂ + dată scrisă de mână de la stația RAR).
+  Pe un talon există: câmpul B (data primei înmatriculări), câmpul I (înmatricularea curentă), câmpul I.1 (emiterea talonului), tabel ITP cu 4-5 rânduri (primul tipărit, restul completate manual la fiecare inspecție prin ȘTAMPILĂ + dată scrisă de mână de la stația RAR).
   **Sursa CORECTĂ pentru expiryDate este EXCLUSIV ștampila CEA MAI DE JOS din tabelul ITP** (ultimul rând completat). Asta e cea mai recentă inspecție efectuată; toate ștampilele de deasupra sunt expirate. Dacă tabelul are doar rând 1 tipărit (mașină nouă, fără ITP încă), folosește acea dată tipărită.
   ━━━ PROCEDURĂ OBLIGATORIE ━━━
   1. Localizează tabelul „INSPECȚII TEHNICE PERIODICE" (în partea dreaptă a talonului, anexă).
@@ -524,8 +534,7 @@ asigurare_profesionala: policy_number="RCP/2024/001234", insurer="Allianz" (asig
   → expiryDate: **null** (NU ghici, NU folosi ștampila precedentă, NU folosi data tipărită din rând 1, NU folosi câmpul I/I.1)
   → în "fields" adaugă: **"itp_warning": "Nu am putut citi cu certitudine data ITP de pe ștampila cea mai de jos. Verifică talonul și completează manual data expirării ITP."**
   ━━━ INTERZIS ABSOLUT ━━━
-  - NU folosi NICIODATĂ câmpul I sau I.1 (data primei înmatriculări) ca expiryDate.
-  - NU folosi data emiterii talonului (câmpul B) în expiryDate.
+  - NU folosi NICIODATĂ câmpurile B, I sau I.1 (date din trecut) ca expiryDate.
   - NU folosi o ștampilă mai veche dacă cea mai de jos există dar e ilizibilă — preferă null.
   - NU presupune o dată dacă nu o vezi clar; null e mereu preferat unei date inventate.
   Confuzii uzuale OCR: 0↔6, 0↔8, 1↔7, 2↔7. Dacă o dată pare în trecut pentru o ștampilă recentă, verifică dacă nu cumva ai citit greșit anul (ex. "2028" citit "2023").
@@ -577,7 +586,12 @@ Răspunde DOAR cu JSON, fără text suplimentar.`;
   }
 
   const parsed = parseAiResponse(rawResponse, entities, indexToId);
-  return augmentWithPlateMatch(parsed, ocrText, entities);
+  const docType = parsed.documentType ?? detectDocumentType(ocrText) ?? undefined;
+  return augmentWithPlateMatch(
+    { ...parsed, ...reconcileWithText(docType, [rawText, ocrText], parsed) },
+    ocrText,
+    entities
+  );
 }
 
 /**
@@ -802,8 +816,10 @@ function parseAiResponse(
   const fields: Record<string, string> = {};
   if (parsed.fields && typeof parsed.fields === 'object') {
     for (const [k, v] of Object.entries(parsed.fields)) {
-      if (typeof v === 'string' && v.trim() && typeof k === 'string') {
-        fields[k.slice(0, 50)] = v.trim().slice(0, 200);
+      // Numerele vin des fără ghilimele („masa_max_kg": 1875).
+      const value = typeof v === 'number' ? String(v) : v;
+      if (typeof value === 'string' && value.trim()) {
+        fields[k.slice(0, 50)] = value.trim().slice(0, 200);
       }
     }
   }
