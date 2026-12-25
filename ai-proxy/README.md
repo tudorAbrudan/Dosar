@@ -21,6 +21,7 @@ formă pe care `services/aiProvider.ts` o trimite deja către Mistral.
 | Plafon `max_tokens` | `validate.js` | cereri uriașe |
 | Limită/zi per device + globală | `limits.js` | abuz repetat |
 | Token de aplicație | `server.js` | `curl` trivial pe URL-ul găsit |
+| Model de rezervă | `upstream.js` | un model retras de provider oprea AI-ul pentru toți |
 | Timeout + 502/504 curate | `server.js` | cereri agățate |
 
 **Nu logăm prompturi, mesaje sau răspunsuri.** Prin serviciu trec date
@@ -46,6 +47,14 @@ danube rapids update dosar-ai-proxy \
         MODEL_MAP='{"mistral-small-latest":"gemini-3.8-flash","mistral-large-latest":"gemini-3.8-flash","pixtral-large-latest":"gemini-3.8-flash"}'
 ```
 
+Implicit (fără `MODEL_MAP`), `config.js` traduce `mistral-large-latest` și
+`pixtral-large-latest` spre `mistral-medium-3-5`: primul „gândește” mereu, al doilea a
+fost retras de Mistral. Dacă și modelul tradus dispare, `upstream.js` încearcă o dată
+`FALLBACK_MODEL` și scrie în loguri `code=invalid_model`.
+
+**„Dosar AI nu mai merge pentru nimeni” → întâi logurile, nu creditul:**
+`danube rapids logs dosar-ai-proxy --since 24h --container user-container`
+
 Whitelist-ul rămâne aplicat pe numele PRIMIT de la aplicație, nu pe cel tradus —
 altfel o schimbare de provider ar putea deschide modele neaprobate.
 
@@ -69,7 +78,7 @@ altfel o schimbare de provider ar putea deschide modele neaprobate.
 
 ```bash
 cp .env.example .env    # completează MISTRAL_API_KEY și PROXY_APP_TOKEN
-npm test                # 11 teste, fără rețea (Mistral e mock-uit)
+npm test                # fără rețea (Mistral e mock-uit)
 node --env-file=.env server.js
 ```
 

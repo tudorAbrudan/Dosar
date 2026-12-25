@@ -1,4 +1,16 @@
 /**
+ * Modelele cerute de aplicațiile deja publicate → modelele Mistral de azi.
+ *
+ * Origine: 2026-12-25. Mistral a retras `pixtral-large-latest` (orice poză dădea 400), iar
+ * `mistral-large-latest` a ajuns la un model care „gândește” mereu: consuma tot
+ * `max_tokens` și întorcea o listă în loc de text. Dosar AI părea fără credit pentru toți.
+ */
+const DEFAULT_MODEL_MAP = {
+  'mistral-large-latest': 'mistral-medium-3-5',
+  'pixtral-large-latest': 'mistral-medium-3-5',
+};
+
+/**
  * Configurare proxy — totul din env, nimic hardcodat.
  *
  * Singurul secret e MISTRAL_API_KEY. Restul sunt plafoane: sunt aici ca să le
@@ -38,11 +50,11 @@ export const config = {
    * etichete pentru ROLURI (chat / extracție / vision), nu pentru furnizor —
    * urâte, dar stabile. Se curăță la un release normal.
    *
-   * Gol = fără traducere (numele merg ca atare la provider).
+   * Nesetat = DEFAULT_MODEL_MAP. `{}` = fără traducere.
    */
   modelMap: (() => {
     const raw = process.env.MODEL_MAP;
-    if (!raw) return {};
+    if (!raw) return DEFAULT_MODEL_MAP;
     try {
       const parsed = JSON.parse(raw);
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -53,6 +65,12 @@ export const config = {
       throw new Error(`MODEL_MAP nu e JSON valid: ${e instanceof Error ? e.message : e}`);
     }
   })(),
+
+  /**
+   * Modelul încercat o singură dată când cel cerut nu mai există sau nu întoarce text.
+   * Citește și poze, deci ține loc oricărui rol. Gol = fără a doua încercare.
+   */
+  fallbackModel: process.env.FALLBACK_MODEL ?? 'mistral-small-latest',
 
   /**
    * Token partajat cu aplicația (header X-Dosar-Key). Obfuscare, NU securitate:
@@ -75,7 +93,7 @@ export const config = {
   ),
 
   /**
-   * `reasoning_effort` trimis providerului. Gol = parametrul nu se trimite.
+   * `reasoning_effort` trimis providerului. Implicit `none`; gol = nu se trimite.
    *
    * De ce contează: modelele care gândesc (Gemini 3.x) consumă raționamentul
    * din ACELAȘI `max_tokens`. Aplicația publicată trimite 500-1500, crezând că
@@ -86,7 +104,7 @@ export const config = {
    * Cu `none`, gândirea e 0 și `max_tokens` redevine ce crede aplicația că e.
    * Dacă scade calitatea la extracție, `low` e treapta următoare.
    */
-  reasoningEffort: process.env.UPSTREAM_REASONING_EFFORT ?? '',
+  reasoningEffort: process.env.UPSTREAM_REASONING_EFFORT ?? 'none',
 
   /** Plafon dur pe max_tokens, indiferent ce cere clientul. */
   maxTokensCap: num('MAX_TOKENS_CAP', 4000),

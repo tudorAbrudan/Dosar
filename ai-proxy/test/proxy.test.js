@@ -19,6 +19,8 @@ process.env.MODEL_MAP = JSON.stringify({
 let upstream;
 let upstreamCalls = [];
 let upstreamStatus = 200;
+/** Răspuns pe model, când testul are nevoie de altul decât cel implicit. */
+let upstreamByModel = {};
 let proxy;
 let base;
 
@@ -28,7 +30,14 @@ before(async () => {
     let raw = '';
     req.on('data', c => (raw += c));
     req.on('end', () => {
-      upstreamCalls.push({ auth: req.headers.authorization, body: JSON.parse(raw) });
+      const body = JSON.parse(raw);
+      upstreamCalls.push({ auth: req.headers.authorization, body });
+      const special = upstreamByModel[body.model];
+      if (special) {
+        res.writeHead(special.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(special.body));
+        return;
+      }
       if (upstreamStatus !== 200) {
         res.writeHead(upstreamStatus, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ message: 'Unauthorized' }));
@@ -54,6 +63,7 @@ after(() => {
 beforeEach(async () => {
   upstreamCalls = [];
   upstreamStatus = 200;
+  upstreamByModel = {};
   const { __reset } = await import('../limits.js');
   __reset();
 });
@@ -229,4 +239,78 @@ test('health raspunde fara autentificare', async () => {
 test('endpoint necunoscut => 404', async () => {
   const res = await fetch(`${base}/v1/models`);
   assert.equal(res.status, 404);
+});
+
+const RETIRED = {
+  status: 400,
+  body: { object: 'error', message: 'Invalid model: x', type: 'invalid_model', code: '1500' },
+};
+const answer = content => ({
+  status: 200,
+  body: { choices: [{ message: { content }, finish_reason: 'stop' }] },
+});
+
+test('model retras de provider => a doua incercare pe modelul de rezerva', async () => {
+  upstreamByModel['gemini-3.8-flash'] = RETIRED;
+  const res = await call(valid);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).choices[0].message.content, 'salut');
+  assert.deepEqual(
+    upstreamCalls.map(c => c.body.model),
+    ['gemini-3.8-flash', 'mistral-small-latest']
+  );
+});
+
+test('raspunsul cu ganduri ajunge la aplicatie ca text simplu', async () => {
+  upstreamByModel['gemini-3.8-flash'] = answer([
+    { type: 'thinking', thinking: [{ type: 'text', text: 'hmm' }] },
+    { type: 'text', text: '{"a":1}' },
+  ]);
+  const res = await call(valid);
+  assert.equal((await res.json()).choices[0].message.content, '{"a":1}');
+  assert.equal(upstreamCalls.length, 1);
+});
+
+test('doar ganduri, fara text => modelul de rezerva', async () => {
+  upstreamByModel['gemini-3.8-flash'] = answer([{ type: 'thinking', thinking: [] }]);
+  const res = await call(valid);
+  assert.equal((await res.json()).choices[0].message.content, 'salut');
+});
+
+test('o cerere esuata la provider nu se scade din limita userului', async () => {
+  upstreamStatus = 500;
+  for (let i = 0; i < 4; i++) assert.equal((await call(valid)).status, 500);
+  upstreamStatus = 200;
+  assert.equal((await call(valid)).status, 200);
+  assert.equal((await call(valid)).status, 200);
+  assert.equal((await call(valid)).status, 429);
+});
+
+test('eroarea ramane cea initiala cand pica si rezerva; nu se incearca la nesfarsit', async () => {
+  upstreamByModel['gemini-3.8-flash'] = RETIRED;
+  upstreamByModel['mistral-small-latest'] = RETIRED;
+  assert.equal((await call(valid)).status, 400);
+  assert.equal(upstreamCalls.length, 2);
+});
+
+test('cerere prea mare => 413, nu conexiune rupta', async () => {
+  const { config } = await import('../config.js');
+  const limit = config.maxBodyBytes;
+  config.maxBodyBytes = 1000;
+  try {
+    const big = { ...valid, messages: [{ role: 'user', content: 'x'.repeat(1500) }] };
+    assert.equal((await call(big)).status, 413);
+  } finally {
+    config.maxBodyBytes = limit;
+  }
+});
+
+test('fara MODEL_MAP, modelele retrase sunt traduse implicit', async () => {
+  const saved = process.env.MODEL_MAP;
+  delete process.env.MODEL_MAP;
+  const { config } = await import('../config.js?implicit');
+  process.env.MODEL_MAP = saved;
+  assert.equal(config.modelMap['pixtral-large-latest'], 'mistral-medium-3-5');
+  assert.equal(config.modelMap['mistral-large-latest'], 'mistral-medium-3-5');
+  assert.equal(config.modelMap['mistral-small-latest'], undefined);
 });

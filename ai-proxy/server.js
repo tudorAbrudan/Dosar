@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { config, assertConfigured } from './config.js';
-import { checkAndCount, stats } from './limits.js';
+import { checkAndCount, refund, stats } from './limits.js';
+import { complete } from './upstream.js';
 import { buildUpstreamPayload, deviceIdFrom } from './validate.js';
 
 /**
@@ -35,8 +36,11 @@ function readBody(req, limitBytes) {
     req.on('data', chunk => {
       size += chunk.length;
       if (size > limitBytes) {
+        // Restul se citește și se aruncă, altfel clientul vede conexiunea ruptă în loc de
+        // 413. Peste dublul limitei nu mai așteptăm.
+        chunks.length = 0;
         reject(Object.assign(new Error('Cerere prea mare.'), { status: 413 }));
-        req.destroy();
+        if (size > limitBytes * 2) req.destroy();
         return;
       }
       chunks.push(chunk);
@@ -81,14 +85,8 @@ async function handleCompletions(req, res) {
   const built = buildUpstreamPayload(body, config);
   if (!built.ok) return send(res, built.status, errorBody(built.message));
 
-  // Rolul cerut de aplicație (numele din bundle) vs modelul chemat efectiv.
-  // Când sunt diferite, logăm ambele — altfel maparea e invizibilă la debug.
-  const modelLabel =
-    built.payload.model === body.model
-      ? built.payload.model
-      : `${body.model}->${built.payload.model}`;
-
-  const gate = checkAndCount(deviceIdFrom(req), config);
+  const deviceId = deviceIdFrom(req);
+  const gate = checkAndCount(deviceId, config);
   if (!gate.ok) {
     // 429 e statusul pe care aplicația îl tratează deja ca „limită atinsă" și
     // pentru care afișează AI_UNLIMITED_HINT (model local / cheie proprie).
@@ -108,20 +106,8 @@ async function handleCompletions(req, res) {
   const timer = setTimeout(() => controller.abort(), config.upstreamTimeoutMs);
 
   try {
-    const upstream = await fetch(`${config.upstreamUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify(built.payload),
-      signal: controller.signal,
-    });
-
-    const text = await upstream.text();
-    console.log(
-      `[ai] model=${modelLabel} status=${upstream.status} ms=${Date.now() - started}`
-    );
+    const upstream = await complete(built.payload, config, controller.signal);
+    if (!upstream.answered) refund(deviceId);
 
     // Un 401/403 de la provider înseamnă că NOI avem o problemă de cont: cheia
     // de pe container e ștearsă, expirată sau fără drepturi. Transmis ca atare,
@@ -139,10 +125,11 @@ async function handleCompletions(req, res) {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
     });
-    res.end(text);
+    res.end(upstream.body);
   } catch (e) {
+    refund(deviceId);
     const aborted = e instanceof Error && e.name === 'AbortError';
-    console.log(`[ai] model=${modelLabel} status=err ms=${Date.now() - started}`);
+    console.log(`[ai] model=${built.payload.model} status=err ms=${Date.now() - started}`);
     send(
       res,
       aborted ? 504 : 502,

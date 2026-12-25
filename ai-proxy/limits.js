@@ -55,6 +55,14 @@ export function checkAndCount(deviceId, limits) {
   return { ok: true };
 }
 
+/** O cerere la care providerul n-a dat răspuns nu se scade din limita userului. */
+export function refund(deviceId) {
+  const entry = perDevice.get(deviceId);
+  if (!entry || entry.day !== global.day || entry.count === 0) return;
+  perDevice.set(deviceId, { day: entry.day, count: entry.count - 1 });
+  global = { day: global.day, count: global.count - 1 };
+}
+
 /** Doar pentru /health și teste. Nu expune identificatori de device. */
 export function stats() {
   return { day: global.day, globalCount: global.count, devicesToday: perDevice.size };

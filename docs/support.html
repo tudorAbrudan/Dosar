@@ -259,8 +259,8 @@
 
   <p style="margin: 0 0 20px; line-height: 1.7;">
     Asistentul inclus („Dosar AI") e gratuit, dar limitat la <strong>10 interogări pe zi</strong>,
-    pentru că folosește o cheie comună tuturor utilizatorilor. Ai două căi să treci peste limită,
-    amândouă nelimitate. Nu ai nevoie de cunoștințe tehnice pentru niciuna.
+    pentru că folosește o cheie comună tuturor utilizatorilor. Ai două căi să treci peste limita
+    asta. Nu ai nevoie de cunoștințe tehnice pentru niciuna.
   </p>
 
   <div class="faq-list">
@@ -296,21 +296,25 @@
         are un plan gratuit generos și e furnizorul folosit implicit de aplicație.</p>
         <ol style="margin: 12px 0 0; padding-left: 20px; line-height: 1.9;">
           <li>Intră pe <a href="https://console.mistral.ai" target="_blank" rel="noopener">console.mistral.ai</a>
-              și fă-ți cont (e-mail sau Google).</li>
+              și fă-ți cont (e-mail sau Google). Planul gratuit cere un număr de telefon, nu card.</li>
           <li>Din meniul din stânga, deschide <strong>API Keys</strong>.</li>
           <li>Apasă <strong>Create new key</strong>, dă-i un nume (ex. „Dosar") și confirmă.</li>
           <li><strong>Copiază cheia imediat</strong> — se afișează o singură dată. Arată ca un șir
               lung de litere și cifre.</li>
           <li>În aplicație: <strong>Setări → Asistent AI → „Cheie API proprie"</strong>.</li>
-          <li>Completează:
+          <li>Lipește la <strong>Cheie API</strong> cheia copiată la pasul 4. Restul e deja completat
+              (dacă nu, pune):
             <ul style="margin: 6px 0; padding-left: 18px;">
               <li><strong>URL API:</strong> <code>https://api.mistral.ai/v1</code></li>
-              <li><strong>Cheie API:</strong> cheia copiată la pasul 4</li>
-              <li><strong>Model:</strong> <code>mistral-small-latest</code></li>
+              <li><strong>Model:</strong> <code>mistral-small-latest</code> (citește și poze)</li>
             </ul>
           </li>
-          <li>Apasă <strong>„Testează conexiunea"</strong>. Dacă scrie „conexiune OK", salvează.</li>
+          <li>Apasă <strong>„Testează"</strong>. Dacă scrie „conexiune OK", salvează.</li>
         </ol>
+        <p><strong>Datele tale:</strong> pe planul gratuit, Mistral poate folosi ce trimiți ca să-și
+        îmbunătățească modelele. Oprești asta din contul Mistral: <strong>Admin → Privacy →
+        „Anonymous improvement data"</strong>. Dacă nu vrei să plece nimic de pe telefon, alege
+        Varianta 1.</p>
         <p style="margin-bottom:0;">Funcționează la fel cu <strong>orice furnizor compatibil OpenAI</strong>
         — OpenAI, Groq, OpenRouter și altele. Schimbi doar URL-ul și numele modelului.</p>
       </div>
@@ -336,7 +340,7 @@
       <div class="faq-a">
         Aplicația îți spune limpede și îți arată cele două variante de mai sus. Contorul
         <strong>se resetează automat la miezul nopții</strong>, deci a doua zi ai din nou 10
-        interogări gratuite. Modelul local și cheia proprie nu au nicio limită.
+        interogări gratuite. Modelul local nu are nicio limită, iar la cheia proprie contează doar planul tău de la furnizor.
       </div>
     </div>
 
