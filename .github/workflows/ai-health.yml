@@ -1,0 +1,35 @@
+name: AI health
+# Întreabă zilnic serverul Dosar AI dacă modelele merg și dacă se apropie retragerea vreunuia.
+# Un run picat = email de la GitHub. Origine: 2026-12-25, un model retras a oprit pozele, iar
+# anunțul Mistral era de zece luni.
+# Secret necesar: DOSAR_AI_URL (adresa proxy-ului, fără /v1).
+on:
+  schedule:
+    - cron: '23 5 * * *' # 07:23 iarna, 08:23 vara
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the server to test its models
+        env:
+          URL: ${{ secrets.DOSAR_AI_URL }}
+        run: |
+          [ -n "$URL" ] || { echo "::error::Lipsește secretul DOSAR_AI_URL"; exit 1; }
+          # Serverul doarme fără trafic; 503 e un răspuns valid, nu un motiv de reîncercare.
+          for try in 1 2 3; do
+            status=$(curl -s --max-time 150 -o report.json -w '%{http_code}' "${URL%/}/health/ai") || true
+            jq -e 'has("ok")' report.json >/dev/null 2>&1 && break
+            [ "$try" = 3 ] && { echo "::error::Serverul Dosar AI nu răspunde (HTTP $status)"; exit 1; }
+            sleep 60
+          done
+          jq . report.json
+          jq -r '.problems[] | "::error::" + .' report.json
+          jq -r '.warnings[] | "::warning::" + .' report.json
+          [ "$(jq -r .ok report.json)" = true ] || exit 1
+          # Avertismentele (retragere în cel mult 60 de zile) trimit email o dată pe săptămână, lunea.
+          if [ "$(jq '.warnings | length' report.json)" -gt 0 ] && [ "$(date -u +%u)" = 1 ]; then exit 1; fi

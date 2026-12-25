@@ -21,6 +21,7 @@ let upstreamCalls = [];
 let upstreamStatus = 200;
 /** Răspuns pe model, când testul are nevoie de altul decât cel implicit. */
 let upstreamByModel = {};
+let upstreamModels = [];
 let proxy;
 let base;
 
@@ -30,6 +31,11 @@ before(async () => {
     let raw = '';
     req.on('data', c => (raw += c));
     req.on('end', () => {
+      if (req.url === '/v1/models') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ data: upstreamModels }));
+        return;
+      }
       const body = JSON.parse(raw);
       upstreamCalls.push({ auth: req.headers.authorization, body });
       const special = upstreamByModel[body.model];
@@ -66,6 +72,8 @@ beforeEach(async () => {
   upstreamByModel = {};
   const { __reset } = await import('../limits.js');
   __reset();
+  const { __resetSelfCheck } = await import('../selfcheck.js');
+  __resetSelfCheck();
 });
 
 const call = (body, headers = {}) =>
@@ -332,4 +340,55 @@ test('model care gandeste mereu: efort mic si loc separat; rezerva primeste cere
       ['mistral-small-latest', 'none', 400],
     ]
   );
+});
+
+const days = n => new Date(Date.now() + n * 86_400_000).toISOString();
+const health = async () => {
+  const res = await fetch(`${base}/health/ai`);
+  return { status: res.status, body: await res.json() };
+};
+
+test('autoverificare: totul merge => 200, iar apelurile repetate nu costa nimic', async () => {
+  upstreamModels = [
+    { id: 'gemini-3.8-flash' },
+    { id: 'mistral-small-2603', aliases: ['mistral-small-latest'] },
+  ];
+  upstreamByModel = { 'gemini-3.8-flash': answer('4821'), 'mistral-small-latest': answer('4821.') };
+  const first = await health();
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, {
+    ok: true,
+    models: ['gemini-3.8-flash', 'mistral-small-latest'],
+    problems: [],
+    warnings: [],
+  });
+  assert.equal(upstreamCalls.length, 2);
+  await Promise.all([health(), health()]);
+  assert.equal(upstreamCalls.length, 2);
+});
+
+test('autoverificare: model retras sau care nu mai citeste poze => 503', async () => {
+  upstreamModels = [{ id: 'mistral-small-latest' }];
+  upstreamByModel = { 'gemini-3.8-flash': RETIRED, 'mistral-small-latest': answer('nu vad poza') };
+  const { status, body } = await health();
+  assert.equal(status, 503);
+  assert.deepEqual(body.problems, [
+    'gemini-3.8-flash: răspunde cu 400 invalid_model',
+    'mistral-small-latest: citește greșit poza de probă',
+  ]);
+  assert.deepEqual(body.warnings, ['gemini-3.8-flash: nu mai e în lista Mistral']);
+});
+
+test('autoverificare: retragerea se anunta cu 60 de zile inainte', async () => {
+  const soon = days(40);
+  upstreamModels = [
+    { id: 'gemini-3.8-flash', deprecation: soon, deprecation_replacement_model: 'gemini-4' },
+    { id: 'mistral-small-latest', deprecation: days(90) },
+  ];
+  upstreamByModel = { 'gemini-3.8-flash': answer('4821'), 'mistral-small-latest': answer('4821') };
+  const { status, body } = await health();
+  assert.equal(status, 200);
+  assert.deepEqual(body.warnings, [
+    `gemini-3.8-flash: se retrage pe ${soon.slice(0, 10)}, înlocuitor gemini-4`,
+  ]);
 });
