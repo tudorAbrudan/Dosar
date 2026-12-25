@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useMemo, useState } from 'react';
 import { StyleSheet, View, Text, Alert } from 'react-native';
+import { showActionMenu } from '@/components/ui/ActionMenu';
 import { FormSheetModal } from '@/components/ui/FormSheetModal';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
@@ -269,7 +270,7 @@ export const VehicleMaintenanceSection = forwardRef<VehicleMaintenanceSectionHan
           blockReadOnly();
           return;
         }
-        Alert.alert(task.name, 'Ce vrei să faci?', [
+        showActionMenu(task.name, 'Ce vrei să faci?', [
           { text: 'Anulează', style: 'cancel' },
           { text: 'Marchează efectuat', onPress: () => handleMarkDone(task) },
           { text: 'Editează', onPress: () => openEditModal(task) },

@@ -390,6 +390,12 @@ public class ExpoCloudKitShareModule: Module {
         }
         let record = fetched ?? CKRecord(recordType: recordType, recordID: recordID)
         applyFields(rec["fields"] as? [String: String] ?? [:], to: record)
+        // Câmp golit local (notă ștearsă, dată scoasă): șir gol, nu nil — la conflict,
+        // `pushChunk` copiază doar cheile prezente. Doar pe câmpuri deja existente pe
+        // server, fiindcă schema Production nu acceptă câmpuri noi.
+        for key in rec["cleared"] as? [String] ?? [] where record[key] != nil {
+          record[key] = "" as CKRecordValue
+        }
 
         let files = rec["files"] as? [[String: Any]] ?? []
         var desiredKeys = Set<String>()

@@ -220,7 +220,7 @@ Fiecare task afișează: status (verde/galben/roșu) calculat comparând cu km-u
 
 Acțiuni pe task (tap pe card): „Marchează efectuat" (setează data curentă și km-ul actual), „Editează", „Șterge".
 
-Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaugă în calendar" — creează un eveniment în calendarul iOS cu alarme cu 7 zile înainte și în zi. Evenimentul include: vehicul, intervenție, prag km (dacă există), mesaj că poate fi efectuat mai devreme dacă atinge km, link App Store către Dosar. Când utilizatorul marchează efectuat, evenimentul din calendar se actualizează automat cu noua dată (calculată de la data efectuării).`,
+Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaugă în calendar" — creează un eveniment în calendarul telefonului cu alarme cu 7 zile înainte și în zi. Evenimentul include: vehicul, intervenție, prag km (dacă există), mesaj că poate fi efectuat mai devreme dacă atinge km, link App Store către Dosar. Când utilizatorul marchează efectuat, evenimentul din calendar se actualizează automat cu noua dată (calculată de la data efectuării).`,
   },
   {
     title: `Furnizori utilități`,
@@ -242,9 +242,20 @@ Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaug�
 **Situație documente în context:** primești starea fiecărui tip de document per entitate, cu zilele deja calculate. Pentru întrebări de valabilitate („mai e valabil pașaportul?", „ce acte îi lipsesc lui X?") răspunde din ea și nu recalcula zilele.`,
   },
   {
-    title: `Partajarea entităților cu familia`,
-    keywords: ['partaj', 'famili', 'revoc', 'renunt', 'si la ei', 'confirm', 'oprit'],
-    body: `O persoană, un vehicul, o proprietate, un animal sau o firmă se pot partaja cu altcineva prin iCloud (fără server al nostru). Documentele medicale, notele private și cardurile nu se partajează. Navigare: Setări → „Partajare (Beta)" → „Partajare entități" → „Partajează" lângă entitate → „Doar citire" sau „Poate edita" → trimiți linkul. Cine primește linkul îl deschide sau îl lipește la „+ Am un link". „Revocă" oprește partajarea: ceilalți păstrează ce au primit deja, nu mai primesc actualizări și văd un mesaj la deschiderea aplicației („copia rămâne la tine"); când apasă OK, ies din partajare. „Renunță" (pe o entitate primită) te scoate din partajare.
+    title: `Trimiterea unei entități ca fișier (iPhone și Android)`,
+    keywords: ['partaj', 'trimit', 'trimis', 'pachet', 'fisier', 'zip', 'android', 'iphone', 'cod', 'famili'],
+    body: `O persoană, un vehicul, o proprietate, un animal sau o firmă se pot trimite, cu documentele legate, într-un singur fișier, pe orice telefon: iPhone sau Android, prin WhatsApp, e-mail sau altă aplicație.
+
+- **Trimite ca fișier:** deschide entitatea → iconița de partajare din dreapta sus; sau Setări → „Partajare entități" → „Partajează" / „Trimite" lângă entitate.
+- **Cod de protecție:** pornit implicit. Aplicația generează un cod, iar fișierul nu se poate deschide fără el; codul se trimite separat (SMS, telefon). Dosar nu păstrează codul. Fără cod, oricine primește fișierul poate deschide actele.
+- **Am primit un fișier:** Setări → „Partajare entități" → „Am primit un fișier"; sau din WhatsApp / Fișiere → „Distribuie" → Dosar. Aplicația arată întâi ce conține și importă după confirmare. Dacă entitatea pare să existe deja (același nume, număr de înmatriculare sau CUI), întreabă unde pune documentele.
+- **Actualizare:** fișierul e o copie din momentul trimiterii. Trimis din nou, actualizează aceeași entitate la destinatar, fără dubluri. Importul nu șterge nimic și nu atinge notele private ale celui care primește.
+- **Nu se trimit niciodată:** documentele medicale, documentele atașate la un dosar medical, notele private, cardurile. Nici alimentările, mentenanța și furnizorii.`,
+  },
+  {
+    title: `Partajarea live prin iCloud (între iPhone-uri)`,
+    keywords: ['partaj', 'famili', 'revoc', 'renunt', 'si la ei', 'confirm', 'oprit', 'icloud'],
+    body: `Între două iPhone-uri, o entitate se poate partaja și live, prin iCloud (fără server al nostru): modificările ajung singure la celălalt. Pe Android nu există iCloud; acolo se folosește trimiterea ca fișier. Documentele medicale, notele private și cardurile nu se partajează. Navigare: Setări → „Partajare entități" → „Partajează" lângă entitate → „Live prin iCloud" → „Doar citire" sau „Poate edita" → trimiți linkul. Cine primește linkul îl deschide sau îl lipește la „+ Am un link". „Revocă" oprește partajarea: ceilalți păstrează ce au primit deja, nu mai primesc actualizări și văd un mesaj la deschiderea aplicației („copia rămâne la tine"); când apasă OK, ies din partajare. „Renunță" (pe o entitate primită) te scoate din partajare.
 
 **Ștergerea unei entități partajate:** aplicația întreabă ce se întâmplă cu copia celorlalți.
 - „Șterge doar la mine": partajarea se oprește ca la „Revocă", ceilalți își păstrează copia și văd mesajul.
@@ -264,7 +275,8 @@ Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaug�
 - **Detectare cross-device:** la deschiderea aplicației, dacă pe iCloud există un manifest mai nou decât cel local (modificat pe alt device), apare un banner pe Home: „Backup mai nou pe iCloud". Banner-ul poate fi închis (ignorat).
 - **Criptare opțională cu parolă:** din Setări → „iCloud Backup" → secțiunea „Criptare backup". AES-256-GCM cu cheie derivată din parolă (PBKDF2). La activare, fișierele deja urcate se recriptează la următoarea sincronizare (pornește automat). Atenție: dacă parola se uită, backup-ul devine inutilizabil; nu există recuperare.
 - **Coexistă cu backup manual ZIP:** opțiunea de export ZIP din Setări (pentru Drive / oriunde) rămâne disponibilă în paralel cu backup-ul automat.
-- **Disponibilitate:** doar pe iOS cu iCloud Drive activ în Setări iOS și logat la Apple ID. Pe Android funcționează doar export ZIP manual.`,
+- **Disponibilitate:** doar pe iOS cu iCloud Drive activ în Setări iOS și logat la Apple ID. Pe Android funcționează doar export ZIP manual.
+- **Schimbi iPhone-ul cu un Android (sau invers):** Setări → „Backup și restaurare" → „Copie manuală (fișier ZIP)" → „Exportă", muți fișierul pe telefonul nou, apoi „Importă" din același loc. Vin toate datele, inclusiv dosarele medicale; fișierul nu e criptat, deci păstrează-l în siguranță.`,
   },
   {
     title: `Repară fișierele documentelor (poze care nu se mai afișează)`,
@@ -300,14 +312,14 @@ Chat-uri: tab-ul „Asistent" răspunde despre documentele non-medicale; fiecare
   {
     title: `Actualizări aplicație`,
     keywords: ['actualiz', 'update', 'versiune', 'app store'],
-    body: `Aplicația verifică automat la pornire dacă există o versiune mai nouă pe App Store. Dacă da, apare un banner („Actualizare disponibilă") cu link direct la App Store; utilizatorul poate apăsa pentru update sau închide banner-ul. Dacă versiunea nouă e disponibilă de peste 30 de zile și utilizatorul încă nu a actualizat, aplicația afișează un ecran blocant „Actualizare necesară" până la instalarea update-ului (regula ține de vechimea versiunii, nu de conținutul ei).`,
+    body: `Aplicația verifică automat la pornire dacă există o versiune mai nouă pe App Store. Dacă da, apare un banner („Actualizare disponibilă") cu link direct la App Store (pe Android actualizările le face Google Play); utilizatorul poate apăsa pentru update sau închide banner-ul. Dacă versiunea nouă e disponibilă de peste 30 de zile și utilizatorul încă nu a actualizat, aplicația afișează un ecran blocant „Actualizare necesară" până la instalarea update-ului (regula ține de vechimea versiunii, nu de conținutul ei).`,
   },
   {
     title: `Remindere`,
     keywords: ['reminder', 'aminte', 'calendar', 'notificar', 'alert'],
     body: `Tabul Expirări afișează cronologic tot ce urmează: documente care expiră (RCA, ITP, vignete etc.) și remindere medicale aprobate.
 
-Reminderele medicale apar doar dacă ai cel puțin un dosar medical activ. La fiecare document medical analizat de AI, sunt sugerate posibile remindere (ex: control cardiolog peste 6 luni); le aprobi din modalul de confirmare, iar apoi le vezi atât în Expirări cât și în calendarul iPhone-ului.
+Reminderele medicale apar doar dacă ai cel puțin un dosar medical activ. La fiecare document medical analizat de AI, sunt sugerate posibile remindere (ex: control cardiolog peste 6 luni); le aprobi din modalul de confirmare, iar apoi le vezi atât în Expirări cât și în calendarul telefonului.
 
 Tap pe orice reminder din Expirări te duce la documentul sursă. Pentru a anula un reminder medical, deschide documentul respectiv și folosește butonul „Șterge reminder" — se va șterge automat și din calendar.`,
   },
@@ -315,7 +327,7 @@ Tap pe orice reminder din Expirări te duce la documentul sursă. Pentru a anula
     title: `Dosar medical`,
     keywords: ['medical', 'analiz', 'doctor', 'reteta', 'sanatate'],
     body: `- Entitate "Dosar medical" 1:1 cu o persoană. Stochează observații extrase din analize, vaccinuri, rețete, scrisori medicale, imagistică.
-- Datele medicale sunt stocate local pe device, protejate de App Lock (PIN/biometric) și de criptarea sistemului iOS; backup-ul în cloud poate fi criptat opțional cu parolă. Datele nu ajung la AI fără acordul explicit dat pe fiecare dosar (tab Chat → „Activează AI pentru acest dosar"). Setări → Asistent AI → „Asistent AI pe dosarele medicale" oprește AI-ul pe toate dosarele dintr-un loc.
+- Datele medicale sunt stocate local pe device. La deschiderea unui dosar și după 5 minute în fundal se cere deblocarea: cea a aplicației dacă App Lock e pornit, altfel cea a telefonului (biometrie sau codul lui); se oprește din Setări → Securitate → „App Lock pentru dosare medicale". Datele sunt protejate și de App Lock (PIN/biometric) și de criptarea sistemului telefonului; backup-ul în cloud poate fi criptat opțional cu parolă. Datele nu ajung la AI fără acordul explicit dat pe fiecare dosar (tab Chat → „Activează AI pentru acest dosar"). Setări → Asistent AI → „Asistent AI pe dosarele medicale" oprește AI-ul pe toate dosarele dintr-un loc.
 - Timeline: grupare după parametru (HDL, TSH etc.), evoluție în timp cu sparkline, drill-down la documentul sursă.
 - Chat AI scoped pe dosar: răspunde cu citații obligatorii ([OBS:id] sau [DOC:tip|id]), niciodată diagnostic clinic.
 - Adăugare document medical: Entități → Dosar medical → tap pe dosar → tab Documente → "+". Picker tipuri restrâns la analize/rețete/etc.

@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
+
+import { PLAY_STORE_URL } from '@/constants/AppLinks';
 
 const BUNDLE_ID = 'com.ax.documente';
 const ITUNES_URL = `https://itunes.apple.com/lookup?bundleId=${BUNDLE_ID}&country=ro`;
@@ -9,6 +11,9 @@ const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 
 const APP_STORE_URL_HTTPS = 'https://apps.apple.com/ro/app/dosar-acte-documente/id6760576986';
 const APP_STORE_URL_NATIVE = 'itms-apps://apps.apple.com/ro/app/dosar-acte-documente/id6760576986';
+
+const APP_STORE_REVIEW_URL = 'itms-apps://itunes.apple.com/app/id6760576986?action=write-review';
+const PLAY_STORE_URL_NATIVE = 'market://details?id=com.ax.documente';
 
 const KEY_LAST_CHECK = 'update_last_check_ts';
 const KEY_CACHED_VERSION = 'update_cached_version';
@@ -21,14 +26,28 @@ export interface UpdateInfo {
   mandatory: boolean;
 }
 
+/** Pagina de recenzii din magazinul platformei. */
+export function openStoreReview(): Promise<void> {
+  return Platform.OS === 'android'
+    ? openPlayStore()
+    : (Linking.openURL(APP_STORE_REVIEW_URL) as Promise<void>);
+}
+
+function openPlayStore(): Promise<void> {
+  return Linking.openURL(PLAY_STORE_URL_NATIVE).catch(() =>
+    Linking.openURL(PLAY_STORE_URL)
+  ) as Promise<void>;
+}
+
 /**
- * Deschide pagina app-ului în App Store.
+ * Deschide pagina app-ului în magazin (App Store / Google Play).
  * Folosește schema `itms-apps://` pentru a forța deschiderea în aplicația
  * App Store (nu în Safari, care poate eșua cu "Cannot connect" pe rețele
  * slabe sau la conturi Apple cu region mismatch). Fallback la `https://`
  * dacă schema nu e suportată.
  */
 export function openAppStore(): Promise<void> {
+  if (Platform.OS === 'android') return openPlayStore();
   return Linking.openURL(APP_STORE_URL_NATIVE).catch(() =>
     Linking.openURL(APP_STORE_URL_HTTPS)
   ) as Promise<void>;
@@ -61,8 +80,13 @@ function isNewer(storeVer: string, installedVer: string): boolean {
  * - mandatory=false → banner dismissabil (versiunea nouă e recentă, <30 zile).
  * - mandatory=true  → blocare aplicație (versiunea nouă a fost disponibilă >30 zile).
  *   Starea dismissed este ignorată când mandatory=true.
+ *
+ * Doar iOS: versiunea vine din App Store. Pe Android un API public echivalent nu există,
+ * iar versiunea din App Store ar bloca aplicația cu „Actualizare necesară" de fiecare dată
+ * când Google aprobă mai târziu aceeași versiune. Acolo actualizează Google Play.
  */
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
+  if (Platform.OS !== 'ios') return null;
   try {
     const [dismissed, lastCheckStr, cachedVersion, cachedRelease] = await AsyncStorage.multiGet([
       KEY_DISMISSED,
@@ -149,6 +173,8 @@ export async function dismissUpdate(version: string): Promise<void> {
  * Nu aplică logica de "dismissed" — afișează mereu rezultatul.
  */
 export async function checkForUpdateForced(): Promise<UpdateInfo | null> {
+  // Pe Android „Verifică actualizări" deschide Google Play (vezi `checkForUpdate`).
+  if (Platform.OS !== 'ios') return null;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);

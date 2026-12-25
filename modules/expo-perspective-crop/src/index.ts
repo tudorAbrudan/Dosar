@@ -18,6 +18,12 @@ export interface CropPerspectiveOptions {
   corners: Quadrilateral;
   /** Calitate JPEG output (1–100). Default 95. */
   quality?: number;
+  /**
+   * Dimensiunile față de care sunt date colțurile (`Image.getSize`). Android le poate
+   * raporta diferit de pixelii din fișier; iOS le ignoră.
+   */
+  imageWidth?: number;
+  imageHeight?: number;
 }
 
 export interface CropPerspectiveResult {
@@ -50,7 +56,7 @@ export async function cropPerspective(
 /**
  * Auto-detect cele 4 colțuri ale unui document în imagine (iOS Vision
  * Framework, VNDetectDocumentSegmentationRequest). Returnează null pe
- * confidence prea mic sau dacă nimic nu a fost detectat.
+ * confidence prea mic sau dacă nimic nu a fost detectat — pe Android mereu.
  */
 export async function detectCorners(uri: string): Promise<DetectCornersResult> {
   if (!uri) throw new Error('detectCorners: uri obligatoriu');

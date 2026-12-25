@@ -64,7 +64,7 @@ describe('restore — dosar medical cu persoana lipsă din manifest', () => {
         {
           id: 'm-1',
           person_id: 'p-GONE', // nu există în persons[]
-          name: 'Tudor Abrudan',
+          name: 'Ion Popescu',
           encryption_key_ref: 'plaintext-v2',
           blood_group: '0 pozitiv',
           created_at: TS,

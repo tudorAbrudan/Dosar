@@ -5,10 +5,11 @@
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import Colors from '@/constants/Colors';
+import { BIOMETRIC_NAME } from '@/constants/platformFeatures';
 import { radius } from '@/theme/layout';
 
 const BULLETS = [
-  'Recomandăm Face ID / Touch ID sau PIN pentru a limita accesul la acte și documente.',
+  `Recomandăm ${BIOMETRIC_NAME} sau PIN pentru a limita accesul la acte și documente.`,
   'Nu salva codul CVV al cardurilor sau parole în câmpurile de note.',
   'Fișierele sunt izolate în sandbox-ul sistemului; alte aplicații nu le văd.',
 ];

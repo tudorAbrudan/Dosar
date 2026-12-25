@@ -1,9 +1,8 @@
-import { Linking } from 'react-native';
 import { InfoRow } from './InfoRow';
 import { SectionCard } from './SectionCard';
+import { STORE_NAME } from '@/constants/platformFeatures';
+import { openStoreReview } from '@/services/updateCheck';
 import { iconColors } from '@/theme/iconColors';
-
-const APP_STORE_REVIEW_URL = 'itms-apps://itunes.apple.com/app/id6760576986?action=write-review';
 
 interface ContactSectionProps {
   contactEmail: string;
@@ -45,8 +44,8 @@ export function ContactSection({
         iconBg={iconColors.amber.bg}
         iconColor={iconColors.amber.fg}
         label="Evaluează aplicația"
-        sub="Ne ajuți cu o recenzie pe App Store"
-        onPress={() => Linking.openURL(APP_STORE_REVIEW_URL)}
+        sub={`Ne ajuți cu o recenzie pe ${STORE_NAME}`}
+        onPress={() => void openStoreReview()}
         scheme={scheme}
       />
     </SectionCard>

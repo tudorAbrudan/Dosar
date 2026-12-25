@@ -1,3 +1,4 @@
+import { FEATURES } from '@/constants/platformFeatures';
 import { primary } from '@/theme/colors';
 import { iconColors } from '@/theme/iconColors';
 import { InfoRow } from './InfoRow';
@@ -10,13 +11,17 @@ interface SharingBetaSectionProps {
 
 export function SharingBetaSection({ scheme, onOpenSharing }: SharingBetaSectionProps) {
   return (
-    <SectionCard title="Partajare (Beta)" scheme={scheme}>
+    <SectionCard title="Partajare" scheme={scheme}>
       <InfoRow
         icon="people-outline"
         iconBg={iconColors.primary.bg}
         iconColor={primary}
         label="Partajare entități"
-        sub="Partajează o entitate cu familia prin iCloud"
+        sub={
+          FEATURES.icloudSharing
+            ? 'Live prin iCloud sau ca fișier, pe orice telefon'
+            : 'Trimite o entitate ca fișier, pe orice telefon'
+        }
         onPress={onOpenSharing}
         scheme={scheme}
       />

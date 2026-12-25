@@ -53,3 +53,25 @@ export function toRelativePath(absolutePathOrUri: string): string {
   // Nu se poate converti (path extern) — returnează ca atare
   return absolutePathOrUri;
 }
+
+/** Foldere din documentDirectory pe care aplicația și le administrează singură. */
+const RESERVED_ROOTS = new Set(['sqlite', 'models', 'backups']);
+
+/**
+ * Calea relativă dintr-un fișier venit din afară (ZIP, manifest), sau null dacă nu e o
+ * cale de document. Un ZIP primit de la altcineva putea scrie peste `SQLite/documente.db`
+ * sau, prin `..`, oriunde în containerul aplicației; la fel, un `file_path` străin ar fi
+ * șters odată cu documentul.
+ */
+export function safeImportPath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  // Backup-urile vechi au căi absolute din alt container: contează ce e după Documents/.
+  const path = toRelativePath(raw).replace(/^(file:\/\/)?\/.*?\/Documents\//, '');
+  if (!path || path.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(path)) return null;
+  // `%` poate ascunde un `..` (căile devin URI-uri `file://`).
+  if (/[\\%\0]/.test(path)) return null;
+  const segments = path.split('/');
+  if (segments.some(s => s === '' || s === '.' || s === '..')) return null;
+  if (segments[0].startsWith('.') || RESERVED_ROOTS.has(segments[0].toLowerCase())) return null;
+  return path;
+}

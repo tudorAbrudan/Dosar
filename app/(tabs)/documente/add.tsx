@@ -1,12 +1,11 @@
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, Pressable, Alert, InteractionManager } from 'react-native';
+import { showActionMenu } from '@/components/ui/ActionMenu';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { navigateBackToSource } from '@/services/backNavigation';
 import { useIsFocused } from '@react-navigation/native';
 import { useShareIntentContext } from 'expo-share-intent';
 import type { ShareIntentFile } from 'expo-share-intent';
-import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -90,7 +89,13 @@ import {
   saveScannedPagesBatch,
   savePdfAsPage,
 } from '@/services/documentPageStorage';
-import { planShareIngest, describeIgnored, toFileUri } from '@/services/shareIntentIngest';
+import {
+  findPackageFile,
+  planShareIngest,
+  describeIgnored,
+  toFileUri,
+} from '@/services/shareIntentIngest';
+import { ensurePhotoLibraryAccess, pickDocument, pickImages } from '@/services/pickers';
 
 function isValidEntityType(v: string | undefined): v is EntityType {
   return typeof v === 'string' && (ALL_ENTITY_TYPES as string[]).includes(v);
@@ -162,6 +167,8 @@ export default function AddDocumentScreen() {
   useEffect(() => {
     if (!isFocused || !hasShareIntent) return;
     const files = shareIntent.files ?? [];
+    // Pachetele Dosar le preia `RootLayoutNav`, care resetează și intentul.
+    if (findPackageFile(files)) return;
     resetShareIntent();
     if (files.length === 0) return;
     void ingestSharedFiles(files);
@@ -970,7 +977,7 @@ export default function AddDocumentScreen() {
 
   async function pickPdf() {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
+      const result = await pickDocument({
         type: 'application/pdf',
         copyToCacheDirectory: true,
       });
@@ -994,7 +1001,7 @@ export default function AddDocumentScreen() {
   }
 
   function handleAddPage() {
-    Alert.alert('Adaugă atașament', '', [
+    showActionMenu('Adaugă atașament', '', [
       { text: 'Scanează document', onPress: scanDocumentHandler },
       { text: 'Galerie', onPress: pickImage },
       { text: 'Din Fișiere', onPress: pickImageFromFiles },
@@ -1089,12 +1096,11 @@ export default function AddDocumentScreen() {
   }
 
   async function pickImage() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
+    if (!(await ensurePhotoLibraryAccess())) {
       Alert.alert('Permisiune', 'Este nevoie de acces la galerie.');
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const result = await pickImages({
       mediaTypes: ['images'],
       quality: 1,
       exif: true,
@@ -1105,7 +1111,7 @@ export default function AddDocumentScreen() {
 
   async function pickImageFromFiles() {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
+      const result = await pickDocument({
         type: 'image/*',
         copyToCacheDirectory: true,
       });
@@ -1136,7 +1142,7 @@ export default function AddDocumentScreen() {
     if (duplicateDoc) {
       const typeName = getDocumentLabel(duplicateDoc, customTypes);
       const action = await new Promise<'save' | 'update' | null>(resolve => {
-        Alert.alert(
+        showActionMenu(
           'Document similar există',
           `Există deja un document de tip „${typeName}" pentru această entitate. Ce vrei să faci?`,
           [

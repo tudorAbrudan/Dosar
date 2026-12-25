@@ -1,4 +1,5 @@
-import { Modal, View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '@/constants/Colors';
 
@@ -16,6 +17,7 @@ export interface LegalModalProps {
  */
 export function LegalModal({ visible, title, content, onClose, scheme }: LegalModalProps) {
   const C = Colors[scheme];
+  const insets = useSafeAreaInsets();
   return (
     <Modal
       visible={visible}
@@ -24,7 +26,14 @@ export function LegalModal({ visible, title, content, onClose, scheme }: LegalMo
       onRequestClose={onClose}
     >
       <View style={[styles.container, { backgroundColor: C.background }]}>
-        <View style={[styles.header, { backgroundColor: C.card, borderBottomColor: C.border }]}>
+        <View
+          style={[
+            styles.header,
+            { backgroundColor: C.card, borderBottomColor: C.border },
+            // Pe Android un „pageSheet" e pe tot ecranul, sub bara de stare.
+            Platform.OS === 'android' && { paddingTop: insets.top + 16 },
+          ]}
+        >
           <Text style={[styles.title, { color: C.text }]}>{title}</Text>
           <Pressable
             onPress={onClose}

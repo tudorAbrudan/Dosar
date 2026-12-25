@@ -1,7 +1,17 @@
 {
-  "platforms": ["ios"],
+  "platforms": [
+    "ios",
+    "android"
+  ],
   "ios": {
-    "modules": ["PdfRendererModule"],
+    "modules": [
+      "PdfRendererModule"
+    ],
     "podspecPath": "PdfRenderer.podspec"
+  },
+  "android": {
+    "modules": [
+      "expo.modules.pdfrenderer.PdfRendererModule"
+    ]
   }
 }

@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
 import { FormSheetModal } from '@/components/ui/FormSheetModal';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -28,6 +27,7 @@ import { getScanAiAccess } from '@/services/aiGuard';
 import { scanDocumentPages } from '@/services/documentScanner';
 import { ALL_UTILITY_TYPES, UTILITY_TYPE_LABELS, UTILITY_TYPE_EMOJI } from '@/types';
 import type { ServiceProvider, UtilityType } from '@/types';
+import { ensurePhotoLibraryAccess, pickImages } from '@/services/pickers';
 
 type Props = {
   propertyId: string;
@@ -125,12 +125,11 @@ export function PropertyProvidersSection({ propertyId, readOnly = false }: Props
   }
 
   async function scanFromGallery() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
+    if (!(await ensurePhotoLibraryAccess())) {
       Alert.alert('Permisiune refuzată', 'Aplicația nu are acces la galeria foto.');
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const result = await pickImages({
       mediaTypes: ['images'],
       allowsEditing: false,
       quality: 0.9,

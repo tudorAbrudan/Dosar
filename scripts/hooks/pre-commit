@@ -77,6 +77,9 @@ node scripts/restore-share-isolation-audit.js --strict
 node scripts/unique-filename-audit.js --strict
 node scripts/share-intent-fallback-audit.js --strict
 
+echo "▸ Platform parity audit (strict — aceleași funcții pe iOS și Android)..."
+node scripts/platform-parity-audit.js --strict
+
 echo "▸ Cropper flow audit (strict — imagine aleasă din galerie/fișiere fără pas de decupare)..."
 node scripts/cropper-flow-audit.js --strict
 

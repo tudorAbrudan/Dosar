@@ -3,17 +3,20 @@ import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AppState,
   Linking,
   DeviceEventEmitter,
+  StyleSheet,
+  View,
   useColorScheme as useColorSchemeNative,
 } from 'react-native';
 import 'react-native-reanimated';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
 
 import AppLockScreen from '@/components/AppLockScreen';
+import { ActionMenuHost } from '@/components/ui/ActionMenu';
 import OnboardingWizard from '@/components/OnboardingWizard';
 import ReviewSentimentModal from '@/components/ReviewSentimentModal';
 import { UpdateBanner } from '@/components/UpdateBanner';
@@ -29,6 +32,7 @@ import { useCloudBackup } from '@/hooks/useCloudBackup';
 import { useSharingSync } from '@/hooks/useSharingSync';
 import { releaseModelForBackground } from '@/services/localModel';
 import { pullPendingShareIntent } from '@/services/shareIntentFallback';
+import { findPackageFile, toFileUri } from '@/services/shareIntentIngest';
 import { db } from '@/services/db';
 import * as settings from '@/services/settings';
 
@@ -79,7 +83,13 @@ function RootLayoutNav() {
   const appLock = useAppLock();
   const router = useRouter();
   const pathname = usePathname();
-  const { isReady: shareReady, hasShareIntent } = useShareIntentContext();
+  const {
+    isReady: shareReady,
+    hasShareIntent,
+    shareIntent,
+    resetShareIntent,
+  } = useShareIntentContext();
+  const openedPackageRef = useRef<string | null>(null);
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const reviewPrompt = useReviewPrompt();
@@ -101,15 +111,26 @@ function RootLayoutNav() {
     return () => sub.remove();
   }, [shareReady]);
 
-  // Share primit → ecranul „Adaugă document" (preia fișierele și resetează intentul).
+  // Share primit → ecranul „Adaugă document" (preia fișierele și resetează intentul). Un ZIP
+  // e un pachet Dosar trimis de altcineva și are ecranul lui.
   // Așteaptă onboarding-ul și deblocarea aplicației.
   useEffect(() => {
-    if (!hasShareIntent || onboardingDone !== true || appLock.locked) return;
+    if (!hasShareIntent || onboardingDone !== true || appLock.loading || appLock.locked) return;
+    const packageFile = findPackageFile(shareIntent.files ?? []);
+    if (packageFile) {
+      resetShareIntent();
+      // Modulul poate anunța același fișier de două ori (vezi pullPendingShareIntent).
+      if (pathname === '/primeste-pachet' && openedPackageRef.current === packageFile.path) return;
+      openedPackageRef.current = packageFile.path;
+      // cross-tab-back-audit-ignore: share din altă aplicație, fără ecran sursă
+      router.push({ pathname: '/primeste-pachet', params: { uri: toFileUri(packageFile.path) } });
+      return;
+    }
     if (pathname.endsWith('/documente/add')) return;
     // cross-tab-back-audit-ignore: share din altă aplicație, fără ecran sursă
     router.push('/(tabs)/documente/add');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasShareIntent, onboardingDone, appLock.locked, pathname]);
+  }, [hasShareIntent, onboardingDone, appLock.loading, appLock.locked, pathname]);
 
   // Deep link handler: acte:///documente/{id} → deschide documentul
   useEffect(() => {
@@ -209,6 +230,14 @@ function RootLayoutNav() {
             options={{ headerShown: true, headerBackTitle: 'Înapoi' }}
           />
           <Stack.Screen
+            name="trimite-pachet"
+            options={{ headerShown: true, headerBackTitle: 'Înapoi' }}
+          />
+          <Stack.Screen
+            name="primeste-pachet"
+            options={{ headerShown: true, headerBackTitle: 'Înapoi' }}
+          />
+          <Stack.Screen
             name="oferta-rca"
             options={{ headerShown: true, headerBackTitle: 'Înapoi' }}
           />
@@ -229,6 +258,17 @@ function RootLayoutNav() {
             }}
           />
         )}
+        {appLock.loading && (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: (effectiveScheme === 'dark' ? AppDarkTheme : AppLightTheme).colors
+                  .background,
+              },
+            ]}
+          />
+        )}
         {appLock.locked && (
           <AppLockScreen
             biometricAvailable={appLock.biometricAvailable}
@@ -239,6 +279,7 @@ function RootLayoutNav() {
         {onboardingDone === false && (
           <OnboardingWizard onComplete={() => setOnboardingDone(true)} />
         )}
+        <ActionMenuHost />
         <ReviewSentimentModal visible={showReviewModal} onDismiss={reviewPrompt.dismiss} />
       </ThemeProvider>
     </ThemePreferenceContext.Provider>

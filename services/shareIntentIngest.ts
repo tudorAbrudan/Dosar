@@ -1,6 +1,6 @@
 /**
- * Validare și clasificare a fișierelor primite prin iOS Share Extension
- * (expo-share-intent). Pur — import type-only, zero dependențe runtime.
+ * Validare și clasificare a fișierelor primite din alte aplicații: Share Extension pe
+ * iOS, `ACTION_SEND` pe Android (expo-share-intent). Pur — import type-only, zero dependențe runtime.
  *
  * iOS nu poate restrânge activation rules la „doar PDF" (regula acceptă
  * orice fișier), așa că filtrarea de tip se face aici, în aplicație.
@@ -26,6 +26,17 @@ function isPdf(file: ShareIntentFile): boolean {
   return (
     file.mimeType === 'application/pdf' ||
     (typeof file.fileName === 'string' && file.fileName.toLowerCase().endsWith('.pdf'))
+  );
+}
+
+/** Un pachet de entitate (ZIP) printre fișierele primite; conținutul se verifică la deschidere. */
+export function findPackageFile(files: ShareIntentFile[]): ShareIntentFile | null {
+  return (
+    files.find(
+      f =>
+        /^application\/(zip|x-zip(-compressed)?)$/.test(f.mimeType ?? '') ||
+        (f.fileName ?? '').toLowerCase().endsWith('.zip')
+    ) ?? null
   );
 }
 

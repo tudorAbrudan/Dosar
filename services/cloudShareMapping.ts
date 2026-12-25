@@ -18,6 +18,8 @@ export interface PushRecord {
   recordName: string;
   recordType: string;
   fields: Record<string, string>;
+  /** Câmpuri goale local, de golit și pe server (vezi modulul nativ). */
+  cleared?: string[];
   files?: PushFile[];
   /** Doar actualizare, fără creare (vezi `mustExist` în modulul nativ). */
   mustExist?: boolean;
@@ -138,6 +140,7 @@ export function shareableDocToPushRecord(
     recordName: doc.recordName,
     recordType: 'document',
     fields: doc.fields,
+    cleared: doc.cleared,
     files,
   };
 }

@@ -44,6 +44,15 @@ jest.mock('expo-sqlite', () => ({
 // requireNativeModule returnează un obiect gol — nu aruncă
 // Astfel smoke testele verifică că CODUL NOSTRU gestionează corect absența modulului nativ,
 // nu că Expo aruncă excepție (asta e problema pe care am avut-o în build 10)
+// API-ul cu `File` / `FileHandle` (services/zipFile.ts). Testele de ZIP îl înlocuiesc cu
+// `__tests__/helpers/memoryFs.ts`.
+jest.mock('expo-file-system', () => ({
+  File: class {
+    exists = false;
+    size = 0;
+  },
+}));
+
 jest.mock('expo-modules-core', () => ({
   requireNativeModule: jest.fn(() => ({})),
   requireOptionalNativeModule: jest.fn(() => null),
@@ -69,6 +78,18 @@ jest.mock('expo-crypto', () => ({
   getRandomBytesAsync: jest.fn().mockResolvedValue(new Uint8Array(16)),
 }));
 
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: jest.fn(() => Promise.resolve({ canceled: true, assets: null })),
+  requestMediaLibraryPermissionsAsync: jest.fn(() =>
+    Promise.resolve({ granted: true, status: 'granted' })
+  ),
+  getMediaLibraryPermissionsAsync: jest.fn(() =>
+    Promise.resolve({ granted: true, status: 'granted' })
+  ),
+}));
+jest.mock('react-native-safe-area-context', () =>
+  jest.requireActual('react-native-safe-area-context/jest/mock').default
+);
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn().mockResolvedValue(false),
   shareAsync: jest.fn().mockResolvedValue(undefined),
@@ -114,7 +135,11 @@ jest.mock('@expo/vector-icons', () => {
   const makeIcon = (set: string) => {
     // eslint-disable-next-line react/display-name
     return ({ name, accessibilityLabel }: { name?: string; accessibilityLabel?: string }) =>
-      React.createElement(Text, { accessibilityLabel: accessibilityLabel ?? `${set}-${name}` }, name);
+      React.createElement(
+        Text,
+        { accessibilityLabel: accessibilityLabel ?? `${set}-${name}` },
+        name
+      );
   };
   return {
     Ionicons: makeIcon('ion'),

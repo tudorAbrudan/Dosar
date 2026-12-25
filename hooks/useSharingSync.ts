@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, InteractionManager, type AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
 
+import { FEATURES } from '@/constants/platformFeatures';
 import { syncSharedEntities, takeReceivedShareNotices } from '@/services/cloudShare';
 import { on } from '@/services/events';
 import {
@@ -152,6 +153,7 @@ export function useSharingSync() {
   }, []);
 
   useEffect(() => {
+    if (!FEATURES.icloudSharing) return;
     mountedRef.current = true;
     void refresh();
 

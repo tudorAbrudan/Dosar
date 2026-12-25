@@ -15,6 +15,7 @@ export interface NativeCrashReport {
 const CRASH_FILE = 'last_crash.json';
 
 function crashFileUri(): string | null {
+  // Raportul e scris de handler-ul nativ iOS; pe Android crash-urile ajung în Play Console.
   if (Platform.OS !== 'ios') return null;
   const base = FileSystem.cacheDirectory;
   if (!base) return null;

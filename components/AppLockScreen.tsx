@@ -7,22 +7,25 @@ import {
   TextInput,
   Alert,
   KeyboardAvoidingView,
-  Platform,
   AppState,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
+import { BIOMETRIC_NAME } from '@/constants/platformFeatures';
 import { primary, dark, statusColors } from '@/theme/colors';
 
 interface AppLockScreenProps {
   biometricAvailable: boolean;
   onUnlockBiometric: () => Promise<boolean>;
-  onUnlockPin: (pin: string) => Promise<boolean>;
+  /** `null` = nu există PIN; rămâne doar deblocarea telefonului. */
+  onUnlockPin: ((pin: string) => Promise<boolean>) | null;
+  title?: string;
 }
 
 export default function AppLockScreen({
   biometricAvailable,
   onUnlockBiometric,
   onUnlockPin,
+  title = 'Aplicația e blocată',
 }: AppLockScreenProps) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -69,7 +72,7 @@ export default function AppLockScreen({
   }, [biometricAvailable, handleBiometric]);
 
   const handlePinSubmit = async () => {
-    if (!pin.trim()) return;
+    if (!onUnlockPin || !pin.trim()) return;
     setError('');
     setLoading(true);
     try {
@@ -82,12 +85,9 @@ export default function AppLockScreen({
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardAvoidingView style={styles.container} behavior="padding">
       <View style={styles.inner}>
-        <Text style={styles.title}>Aplicația e blocată</Text>
+        <Text style={styles.title}>{title}</Text>
         {biometricAvailable && (
           <Pressable style={styles.bioBtn} onPress={handleBiometric} disabled={loading}>
             <SymbolView
@@ -95,34 +95,38 @@ export default function AppLockScreen({
               tintColor={dark.text}
               size={48}
             />
-            <Text style={styles.bioBtnText}>Deschide cu Face ID / Touch ID</Text>
+            <Text style={styles.bioBtnText}>
+              {onUnlockPin ? `Deschide cu ${BIOMETRIC_NAME}` : 'Deblochează'}
+            </Text>
           </Pressable>
         )}
-        <View style={styles.pinSection}>
-          <Text style={styles.pinLabel}>sau introdu PIN-ul</Text>
-          <TextInput
-            style={styles.pinInput}
-            value={pin}
-            onChangeText={t => {
-              setPin(t.replace(/\D/g, '').slice(0, 8));
-              setError('');
-            }}
-            placeholder="PIN"
-            placeholderTextColor={dark.textSecondary}
-            keyboardType="number-pad"
-            secureTextEntry
-            maxLength={8}
-            editable={!loading}
-            onSubmitEditing={handlePinSubmit}
-          />
-          <Pressable
-            style={[styles.pinBtn, loading && styles.pinBtnDisabled]}
-            onPress={handlePinSubmit}
-            disabled={loading || pin.length < 4}
-          >
-            <Text style={styles.pinBtnText}>Deschide</Text>
-          </Pressable>
-        </View>
+        {onUnlockPin && (
+          <View style={styles.pinSection}>
+            <Text style={styles.pinLabel}>sau introdu PIN-ul</Text>
+            <TextInput
+              style={styles.pinInput}
+              value={pin}
+              onChangeText={t => {
+                setPin(t.replace(/\D/g, '').slice(0, 8));
+                setError('');
+              }}
+              placeholder="PIN"
+              placeholderTextColor={dark.textSecondary}
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={8}
+              editable={!loading}
+              onSubmitEditing={handlePinSubmit}
+            />
+            <Pressable
+              style={[styles.pinBtn, loading && styles.pinBtnDisabled]}
+              onPress={handlePinSubmit}
+              disabled={loading || pin.length < 4}
+            >
+              <Text style={styles.pinBtnText}>Deschide</Text>
+            </Pressable>
+          </View>
+        )}
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
     </KeyboardAvoidingView>

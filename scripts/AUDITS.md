@@ -27,7 +27,7 @@ Origini și detalii: header-ul fiecărui script. Regresie nouă → audit nou (v
 | `pin-secure-store-audit.js` | strict | strict | Flag `AsyncStorage.{set,get,remove}Item` cu chei care conțin `pin`, `biometric`, `password`, `secret`, `lock`. |
 | `medical-ai-summary-isolation-audit.js` | strict | strict | Audit script — verifică că `ai_summary` și `pending_reminders_json` NU apar în fișierele care construiesc context pentru chat-ul medical sau FTS. |
 | `medical-ai-guard-audit.js` | strict | strict | Plasă de siguranță pentru privacy AI (Faza 3, 2026-07-04; strâns 2026-10-13). |
-| `share-privacy-audit.js` | strict | — | Păzește granița de privacy a partajării entităților între conturi (CloudKit). |
+| `share-privacy-audit.js` | strict | — | Păzește granița de privacy a partajării entităților între conturi (CloudKit și pachetul ZIP). |
 | `share-scope-audit.js` | strict | — | Păzește gate-ul de permisiune la push-back-ul participantului (CloudKit sharing, Faza 2). |
 | `silent-ai-catch-audit.js` | strict | strict | Audit script — flag-uiește pattern-ul `catch (e) { console.warn(...) }` în jurul apelurilor AI (sendAiRequest, sendAiRequestWithImage, callMistral etc.) fără surfacing vizibil (Alert/Toast/inline UI). |
 | `ai-vision-payload-audit.js` | strict | strict | Audit script — flag-uiește imagini citite BRUT de pe disc și trimise la AI vision, în loc să treacă prin `loadPageBase64ForAi` / `compressImageToBase64ForAi`. |
@@ -38,6 +38,7 @@ Origini și detalii: header-ul fiecărui script. Regresie nouă → audit nou (v
 | `restore-share-isolation-audit.js` | strict | strict | Orice push spre zonele CloudKit pornit din `services/` (un `import('./cloudShare')` dinamic, în afara lui cloudShare.ts) trebuie să stea într-o funcție care verifică SINCRON `isRestoreInProgress()` înainte de import. |
 | `unique-filename-audit.js` | strict | strict | Flag nume de fișier din `documents/` construite doar din `Date.now()` (`doc_${Date.now()}.jpg\|pdf`). |
 | `share-intent-fallback-audit.js` | strict | strict | iOS 27 livrează aplicației URL-ul extensiei de share ca `acte:///` (fără cheia `dataUrl=` și fără `#media\|#file`), deci doar `+native-intent.ts` / URL-ul din expo-share-intent nu mai pornesc „Adaugă document" (regresi… |
+| `platform-parity-audit.js` | strict | strict | Ține iOS și Android la același nivel: ce se adaugă sau se schimbă pe o platformă nu poate lipsi tăcut de pe cealaltă. Diferențele permise stau în `constants/platformFeatures.ts`. |
 | `claude-config-audit.js` | strict | strict | Verifică config-ul Claude Code din `.claude/` + CLAUDE.md: |
 | `bump-version.js` | strict | warn | Bump de versiune Dosar în TOATE locurile din care Xcode / App Store citesc versiunea: |
 | `file-size-audit.js` | warn | — | Listează fișiere `.ts`/`.tsx` din services/, hooks/, components/, app/ care depășesc pragul de linii. |

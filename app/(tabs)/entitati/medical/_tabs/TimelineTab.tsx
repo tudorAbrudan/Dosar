@@ -1,5 +1,14 @@
 import { useMemo, useState, useEffect, useCallback } from 'react';
-import { View, FlatList, Pressable, StyleSheet, RefreshControl, ScrollView, Alert } from 'react-native';
+import {
+  View,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  RefreshControl,
+  ScrollView,
+  Alert,
+} from 'react-native';
+import { showActionMenu } from '@/components/ui/ActionMenu';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@/components/Themed';
@@ -66,9 +75,7 @@ export function TimelineTab({ recordId, stats, onChange }: Props) {
   // când se schimbă observațiile sau când se modifică documentele (ștergere).
   const refreshExistence = useCallback(async () => {
     const ids = [
-      ...new Set(
-        groups.flatMap(g => g.values.map(v => v.source_document_id).filter(Boolean))
-      ),
+      ...new Set(groups.flatMap(g => g.values.map(v => v.source_document_id).filter(Boolean))),
     ] as string[];
     if (ids.length === 0) {
       setExistingDocIds(new Set());
@@ -196,9 +203,7 @@ export function TimelineTab({ recordId, stats, onChange }: Props) {
           ] as string[];
 
           // Sursele distincte care încă există (grupul e deja filtrat să aibă ≥1).
-          const existingDocIdsForItem = uniqueDocIds.filter(
-            id => existingDocIds?.has(id) ?? true
-          );
+          const existingDocIdsForItem = uniqueDocIds.filter(id => existingDocIds?.has(id) ?? true);
           // Numărul de măsurători efective (valori cu sursă existentă).
           const measurementsCount = item.values.length;
 
@@ -233,7 +238,7 @@ export function TimelineTab({ recordId, stats, onChange }: Props) {
                   }),
               };
             });
-            Alert.alert(
+            showActionMenu(
               `${item.name} · ${measurementsCount} măsurători`,
               existingDocIdsForItem.length === 1
                 ? 'Toate valorile provin dintr-un singur document:'
@@ -269,9 +274,7 @@ export function TimelineTab({ recordId, stats, onChange }: Props) {
                       <Text style={[styles.lastValue, { color: valueColor }]}>
                         Ultima: {last?.value ?? '—'}
                         {item.unit ? ` ${item.unit}` : ''}
-                        {arrow ? (
-                          <Text accessibilityLabel={a11yLabel}> {arrow}</Text>
-                        ) : null}
+                        {arrow ? <Text accessibilityLabel={a11yLabel}> {arrow}</Text> : null}
                       </Text>
                       {last?.observed_at ? (
                         <Text style={[styles.dateText, { color: palette.textSecondary }]}>

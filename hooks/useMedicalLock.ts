@@ -1,42 +1,49 @@
 /**
- * Lock policy mai strictă pentru dosarul medical:
+ * Blocarea dosarului medical: la deschiderea lui și după 5 minute în fundal.
  *
- * - Folosește `useAppLock` ca bază. Dacă App Lock e activat global și e blocat,
- *   suntem și noi blocați.
- * - În plus: dacă app-ul a fost în background mai mult de 5 minute, blocăm
- *   independent (chiar dacă App Lock global e dezactivat). Tab Chat și ecranul
- *   detail dosar trebuie să fie întotdeauna în spatele acestui timeout.
+ * - Cu App Lock pornit, deblocarea e cea a aplicației (biometrie sau PIN).
+ * - Fără App Lock nu există PIN, deci se cere deblocarea telefonului (biometrie sau codul
+ *   lui). Un telefon fără nicio blocare n-are cu ce verifica: dosarul rămâne deschis, ca
+ *   userul să nu piardă accesul la propriile date.
  */
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { useAppLock } from './useAppLock';
 import { getMedicalAppLockEnabled } from '@/services/settings';
 
 const MEDICAL_TIMEOUT_MS = 5 * 60 * 1000;
 
 interface MedicalLockState {
-  /** True dacă App Lock global e blocat SAU timeout-ul medical s-a scurs. */
+  /** Până se citesc setările nu se știe dacă dosarul e blocat: nu se arată conținut. */
+  loading: boolean;
   locked: boolean;
-  /**
-   * True dacă App Lock medical e activat (setare separată). Când false,
-   * ecranul medical nu afișează lock guard.
-   */
-  lockEnabled: boolean;
-  /** True dacă biometric-ul e disponibil pe device. */
+  /** Există o deblocare în afară de PIN (biometrie sau codul telefonului). */
   biometricAvailable: boolean;
-  /** Încercăm unlock cu biometric. La succes resetăm și timeout-ul medical. */
   unlockWithBiometric(): Promise<boolean>;
-  unlockWithPin(pin: string): Promise<boolean>;
+  /** `null` când App Lock e oprit: nu există PIN de introdus. */
+  unlockWithPin: ((pin: string) => Promise<boolean>) | null;
 }
 
 export function useMedicalLock(): MedicalLockState {
   const base = useAppLock();
-  const [medicalLocked, setMedicalLocked] = useState(false);
-  const [medicalLockEnabled, setMedicalLockEnabled] = useState(true);
+  const [medicalLocked, setMedicalLocked] = useState(true);
+  const [enabled, setEnabled] = useState(true);
+  const [phoneSecured, setPhoneSecured] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const backgroundedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
-    getMedicalAppLockEnabled().then(setMedicalLockEnabled);
+    void Promise.all([
+      getMedicalAppLockEnabled().then(setEnabled),
+      LocalAuthentication.getEnrolledLevelAsync().then(level =>
+        setPhoneSecured(level !== LocalAuthentication.SecurityLevel.NONE)
+      ),
+    ])
+      .catch(() => {
+        // Setare sau stare necitibilă: rămân valorile inițiale.
+      })
+      .finally(() => setSettingsLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -54,36 +61,31 @@ export function useMedicalLock(): MedicalLockState {
     return () => sub.remove();
   }, []);
 
+  const { lockEnabled, unlockWithBiometric: unlockApp, unlockWithPin: unlockAppWithPin } = base;
+
   const unlockWithBiometric = useCallback(async () => {
-    // Dacă App Lock global e activ, încercăm unlock-ul lui; dacă nu, doar
-    // resetăm timeout-ul medical (nu există PIN/biometric separat).
-    if (base.lockEnabled) {
-      const ok = await base.unlockWithBiometric();
-      if (ok) setMedicalLocked(false);
-      return ok;
-    }
-    setMedicalLocked(false);
-    return true;
-  }, [base]);
+    const ok = lockEnabled
+      ? await unlockApp()
+      : (await LocalAuthentication.authenticateAsync({ promptMessage: 'Deschide dosarul medical' }))
+          .success;
+    if (ok) setMedicalLocked(false);
+    return ok;
+  }, [lockEnabled, unlockApp]);
 
   const unlockWithPin = useCallback(
     async (pin: string) => {
-      if (base.lockEnabled) {
-        const ok = await base.unlockWithPin(pin);
-        if (ok) setMedicalLocked(false);
-        return ok;
-      }
-      setMedicalLocked(false);
-      return true;
+      const ok = await unlockAppWithPin(pin);
+      if (ok) setMedicalLocked(false);
+      return ok;
     },
-    [base]
+    [unlockAppWithPin]
   );
 
   return {
-    locked: base.locked || medicalLocked,
-    lockEnabled: medicalLockEnabled,
-    biometricAvailable: base.biometricAvailable,
+    loading: base.loading || !settingsLoaded,
+    locked: enabled && (base.locked || (medicalLocked && (lockEnabled || phoneSecured))),
+    biometricAvailable: lockEnabled ? base.biometricAvailable : phoneSecured,
     unlockWithBiometric,
-    unlockWithPin,
+    unlockWithPin: lockEnabled ? unlockWithPin : null,
   };
 }

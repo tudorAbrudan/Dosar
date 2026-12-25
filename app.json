@@ -62,12 +62,26 @@
       }
     },
     "android": {
+      "package": "com.ax.documente",
+      "versionCode": 84,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png",
         "backgroundColor": "#ffffff"
       },
+      "allowBackup": false,
       "predictiveBackGestureEnabled": false,
-      "package": "com.ax.documente"
+      "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -113,6 +127,12 @@
           "ios": {
             "deploymentTarget": "16.0",
             "cxxVersion": "c++20"
+          },
+          "android": {
+            "buildArchs": [
+              "arm64-v8a",
+              "x86_64"
+            ]
           }
         }
       ],
@@ -122,7 +142,24 @@
           "iosActivationRules": {
             "NSExtensionActivationSupportsImageWithMaxCount": 10,
             "NSExtensionActivationSupportsFileWithMaxCount": 1
-          }
+          },
+          "androidIntentFilters": [
+            "image/*",
+            "application/pdf",
+            "application/zip",
+            "application/x-zip-compressed"
+          ],
+          "androidMultiIntentFilters": [
+            "image/*"
+          ]
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#9EB567",
+          "defaultChannel": "expirari"
         }
       ]
     ],

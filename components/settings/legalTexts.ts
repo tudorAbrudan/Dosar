@@ -96,10 +96,12 @@ Aveți dreptul la:
 7. BACKUP ÎN CLOUD
 Dacă utilizați funcția de export backup, fișierul ZIP ajunge în aplicația Files / iCloud Drive / Google Drive conform alegerii dumneavoastră. Politica de confidențialitate a acestor servicii le aparține.
 
+Dacă trimiteți o entitate ca fișier, acesta pleacă prin aplicația aleasă de dumneavoastră (WhatsApp, e-mail etc.), direct către destinatar; nu trece printr-un server al nostru. Fișierul poate fi protejat cu un cod. Documentele medicale, notele private și cardurile nu sunt incluse.
+
 8. SECURITATE
 Datele sunt protejate prin:
 • Stocare locală (sandbox iOS/Android)
-• Opțional: blocare prin Face ID / Touch ID / PIN
+• Opțional: blocare prin biometrie (Face ID, Touch ID, amprentă) sau PIN
 • Fișierele nu sunt accesibile altor aplicații
 
 9. CONTACT GDPR

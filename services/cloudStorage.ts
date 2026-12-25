@@ -1,6 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { CloudStorage, CloudStorageProvider, CloudStorageScope } from 'react-native-cloud-storage';
 
+import { FEATURES } from '@/constants/platformFeatures';
+
 /**
  * Wrapper peste `react-native-cloud-storage` pentru iCloud Documents.
  *
@@ -12,9 +14,18 @@ import { CloudStorage, CloudStorageProvider, CloudStorageScope } from 'react-nat
  * folosim un fișier temporar local + `uploadFile`/`downloadFile`.
  */
 
-const cs = new CloudStorage(CloudStorageProvider.ICloud, {
-  scope: CloudStorageScope.Documents,
-});
+let instance: CloudStorage | null = null;
+
+/**
+ * Creat la prima folosire: constructorul aruncă pe o platformă fără iCloud, iar modulul
+ * ăsta se încarcă odată cu serviciul de documente — pe Android aplicația n-ar mai porni.
+ */
+function storage(): CloudStorage {
+  instance ??= new CloudStorage(CloudStorageProvider.ICloud, {
+    scope: CloudStorageScope.Documents,
+  });
+  return instance;
+}
 
 function tempUri(): string {
   const rand = Math.random().toString(36).slice(2);
@@ -31,8 +42,9 @@ function uriToNativePath(uri: string): string {
 }
 
 export async function isAvailable(): Promise<boolean> {
+  if (!FEATURES.cloudBackup) return false;
   try {
-    return await cs.isCloudAvailable();
+    return await storage().isCloudAvailable();
   } catch {
     return false;
   }
@@ -45,7 +57,7 @@ export async function writeFile(
 ): Promise<void> {
   await ensureParentDir(remotePath);
   if (encoding === 'utf8') {
-    await cs.writeFile(remotePath, data);
+    await storage().writeFile(remotePath, data);
     return;
   }
   const tmp = tempUri();
@@ -53,7 +65,7 @@ export async function writeFile(
     await FileSystem.writeAsStringAsync(tmp, data, {
       encoding: FileSystem.EncodingType.Base64,
     });
-    await cs.uploadFile(remotePath, uriToNativePath(tmp), {
+    await storage().uploadFile(remotePath, uriToNativePath(tmp), {
       mimeType: 'application/octet-stream',
     });
   } finally {
@@ -66,11 +78,11 @@ export async function readFile(
   encoding: 'utf8' | 'base64' = 'utf8'
 ): Promise<string> {
   if (encoding === 'utf8') {
-    return await cs.readFile(remotePath);
+    return await storage().readFile(remotePath);
   }
   const tmp = tempUri();
   try {
-    await cs.downloadFile(remotePath, uriToNativePath(tmp));
+    await storage().downloadFile(remotePath, uriToNativePath(tmp));
     return await FileSystem.readAsStringAsync(tmp, {
       encoding: FileSystem.EncodingType.Base64,
     });
@@ -81,7 +93,7 @@ export async function readFile(
 
 export async function exists(remotePath: string): Promise<boolean> {
   try {
-    return await cs.exists(remotePath);
+    return await storage().exists(remotePath);
   } catch {
     return false;
   }
@@ -89,13 +101,13 @@ export async function exists(remotePath: string): Promise<boolean> {
 
 export async function deleteFile(remotePath: string): Promise<void> {
   if (!(await exists(remotePath))) return;
-  await cs.unlink(remotePath);
+  await storage().unlink(remotePath);
 }
 
 export async function listDir(remotePath: string): Promise<string[]> {
   try {
-    if (!(await cs.exists(remotePath))) return [];
-    return await cs.readdir(remotePath);
+    if (!(await storage().exists(remotePath))) return [];
+    return await storage().readdir(remotePath);
   } catch {
     return [];
   }
@@ -108,19 +120,19 @@ export async function ensureParentDir(remotePath: string): Promise<void> {
   const idx = normalized.lastIndexOf('/');
   if (idx <= 0) return;
   const parent = normalized.slice(0, idx);
-  if (await cs.exists(parent)) return;
+  if (await storage().exists(parent)) return;
   try {
-    await cs.mkdir(parent);
+    await storage().mkdir(parent);
   } catch {
     // Posibil ca un nivel intermediar să lipsească — încearcă recursiv un nivel mai sus.
     await ensureParentDir(parent);
-    await cs.mkdir(parent);
+    await storage().mkdir(parent);
   }
 }
 
 export async function fileSize(remotePath: string): Promise<number> {
   try {
-    const stat = await cs.stat(remotePath);
+    const stat = await storage().stat(remotePath);
     return stat.size ?? 0;
   } catch {
     return 0;

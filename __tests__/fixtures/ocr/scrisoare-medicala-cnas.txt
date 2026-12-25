@@ -1,50 +1,48 @@
-Denumire Furnizor CENTRUL MEDICAL MARASTI
-Medic HORIA MIRCEA CRISAN - NEUROLOGIE;
+Denumire Furnizor CENTRUL MEDICAL EXEMPLU
+Medic MARIA IONESCU - NEUROLOGIE;
 Contract / convenție Nr 240
 CAS CAS-CJ
-Adresa Cluj-Napoca , AUREL VLAICU , 10
+Adresa Cluj-Napoca , STR. EXEMPLU , 1
 ANEXA 43
 
 SCRISOARE MEDICALĂ*
 
-Catre Dr. MOLDOVEANU LUIZA-MADALINA
-Stimate(ă) coleg(ă), vă informăm că ABRUDAN TUDOR-VASILE
-născut la data de 01/04/1984, în vârstă de 42 ani, CNP/cod unic de asigurare 1840401125909, a fost consultat în serviciul nostru la data de 19/05/2026 nr. F.O./nr. din Registrul de consultatii 766 ;
+Catre Dr. GEORGESCU ANA
+Stimate(ă) coleg(ă), vă informăm că POPESCU ION-ANDREI
+născut la data de 28/09/1985, în vârstă de 40 ani, CNP/cod unic de asigurare 1850928120009, a fost consultat în serviciul nostru la data de 19/05/2026 nr. F.O./nr. din Registrul de consultatii 100 ;
 
 Motivele prezentării
 Pacient diagnosticat cu afecțiune oncologică NU
-Diagnosticul: SIMPTOME SI SEMNE REFERITOARE LA CONSTIENTA, PERCEPTIE SI COMPORTAMENT (873);
+Diagnosticul: MIGRENA FARA AURA (G43.0);
 
 Anamneza:
-Diagnostic : Microadenom hipofizar stâng non-secretant
-Tatal : Dementa de etiologie necunoscuta
+Diagnostic : Migrena fara aura
+Mama : Migrena
 
 Examinări paraclinice :
 Analize sange: CRP 7, Hb 13 (limita laboratorului 13.2)
 
 Motivele prezentării :
 - cefalee recidivanta difuza
-- pacient declara ca in ultimii 5 ani de zile - simte ca uita/isi aminteste greu numele persoanelor cunoscute (context de lucru - la birou 8-12 h)
+- pacient declara ca in ultimii ani episoadele apar mai des in perioadele de lucru intens (la birou 8-12 h)
 Examen neurologic :
 fara deficite focal neurologice
-09.02.2026 Pacientul a realizat 30 din 30 la testul MOCA.
 
-rezumat RM HIPOFIZA NATIV SI CU CONTRAST I..V
-Concluzie: microadenom hipofizar stâng
+rezumat RM CEREBRAL NATIV
+Concluzie: aspect RM cerebral in limite normale
 
-Microadenom hipofizar stâng non-secretant, descoperit incidental. Bilanț hormonal complet în limite normale. Nu necesită tratament medicamentos sau chirurgical. Se recomandă urmărire imagistică RM hipofiză cu contrast la 12 luni și repetarea evaluării hormonale la 12 luni sau la apariția altor simptome
+Migrena fara aura, cu episoade rare. Nu necesită tratament preventiv. Se recomandă reevaluare neurologică la 12 luni sau la apariția altor simptome
 19.05.2026 astenie- fara deficite focal neurologice
 
 Tratament recomandat:
  Reteta:
-Recomandari: 1. trimitere RMN cerebral nativ - revine cu CD-ul si cu rezultatul radiologic
-2. trimitere psiholog si testare cognitiva (rog efectuarea testului MOCA in loc de MMSE)
+Recomandari: 1. trimitere consult oftalmologic - revine cu rezultatul
+2. jurnal al episoadelor de cefalee
 
 data viitoare : completarea analizelor de sange, si EEG
 
-15.05.2026 Se recomandă urmărire imagistică RM hipofiză cu contrast la 12 luni și repetarea evaluării hormonale la 12 luni sau la apariția altor simptome / revine cu bilet de trimitere
-19.05.2026 CALCIU EFERVESCENT 1TB PE ZI- 15 ZILE PE LUNA,
-- MAGNEROT 2X1TB PE ZI, 15 ZILE PE LUNA, ALTERNATIV CU CALCIU
+15.05.2026 Se recomandă reevaluare neurologică la 12 luni sau la apariția altor simptome / revine cu bilet de trimitere
+19.05.2026 MAGNEZIU 1TB PE ZI- 15 ZILE PE LUNA
 
 Data externare: 19/05/2026
-Semnătura și parafa medicului    CRISAN HORIA MIRCEA F87400
+Semnătura și parafa medicului    IONESCU MARIA A00000

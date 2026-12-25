@@ -11,8 +11,8 @@ import * as fuel from './fuel';
 import * as maintenance from './maintenance';
 import * as providers from './serviceProviders';
 import { getCustomTypes } from './customTypes';
-import { toFileUri, toRelativePath } from './fileUtils';
-import { buildEntityFileMap, sanitizeFolderName, type EntityNameMaps } from './fileOrganization';
+import { safeImportPath, toFileUri, toRelativePath } from './fileUtils';
+import { addVehiclePhotos, buildEntityFileMap, type EntityNameMaps } from './fileOrganization';
 import { getCloudEncryptionEnabled, setCloudEncryptionEnabled } from './settings';
 import {
   PasswordRequiredError,
@@ -49,16 +49,16 @@ import type {
   Vehicle,
   VehicleMaintenanceTask,
 } from '@/types';
+import { CloudQuotaError, detectQuotaError } from './cloud/errors';
+import { getCloudState, setCloudState } from './cloud/state';
 const CLOUD_ROOT = 'Dosar';
 const MANIFEST_PATH = `${CLOUD_ROOT}/manifest.json`;
 const META_PATH = `${CLOUD_ROOT}/manifest.meta.json`;
 const MANIFEST_VERSION = 4; // v4: structured file folders (fileMap)
 
 export { CloudQuotaError, detectQuotaError } from './cloud/errors';
-import { CloudQuotaError, detectQuotaError } from './cloud/errors';
 export { formatBytes } from './cloud/format';
 export { getCloudState, setCloudState } from './cloud/state';
-import { getCloudState, setCloudState } from './cloud/state';
 
 interface ManifestPayload {
   version: number;
@@ -134,12 +134,7 @@ async function buildStructuredFileMap(): Promise<Record<string, string>> {
     customTypeNames: new Map(customTypes.map(ct => [ct.id, ct.name])),
   };
   const map = buildEntityFileMap(documents, allPages, nameMaps);
-  for (const v of vehicles) {
-    if (!v.photo_uri) continue;
-    const rel = toRelativePath(v.photo_uri);
-    if (!rel || map[rel]) continue;
-    map[rel] = `Vehicule/${sanitizeFolderName(v.name)}/photo.jpg`;
-  }
+  addVehiclePhotos(map, vehicles);
   return map;
 }
 
@@ -1216,15 +1211,13 @@ export async function estimateRestoreSize(key?: Uint8Array): Promise<RestoreEsti
 // the same `file_path` in legacy data; we don't want to download twice.
 function collectFileNamesFromPayload(payload: Record<string, unknown>): string[] {
   const out = new Set<string>();
-  for (const d of asArray<{ file_path?: string }>(payload.documents)) {
-    if (d.file_path) out.add(d.file_path);
-  }
-  for (const p of asArray<{ file_path?: string }>(payload.documentPages)) {
-    if (p.file_path) out.add(p.file_path);
-  }
-  for (const v of asArray<{ photo_uri?: string }>(payload.vehicles)) {
-    if (v.photo_uri) out.add(v.photo_uri);
-  }
+  const add = (path: string | undefined) => {
+    // O cale care nu e de document (în afara folderelor aplicației) nu se descarcă.
+    if (path && safeImportPath(path)) out.add(path);
+  };
+  for (const d of asArray<{ file_path?: string }>(payload.documents)) add(d.file_path);
+  for (const p of asArray<{ file_path?: string }>(payload.documentPages)) add(p.file_path);
+  for (const v of asArray<{ photo_uri?: string }>(payload.vehicles)) add(v.photo_uri);
   return Array.from(out);
 }
 

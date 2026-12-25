@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { FEATURES } from '@/constants/platformFeatures';
 import type { DocumentEntityLink, EntityType } from '@/types';
 
 import {
@@ -22,8 +23,14 @@ import {
 } from './importState';
 import { db } from './db';
 import { getDocumentById } from './documents';
-import { assignNextOrder } from './entityOrder';
 import { toFileUri } from './fileUtils';
+import { upsertReceivedEntity } from './receivedEntity';
+import {
+  removeSharedFiles,
+  repairSharedFileExtensions,
+  replacedSharedFile,
+  storeSharedAsset,
+} from './sharedFiles';
 import {
   getCloudKitDbChangeToken,
   getCloudKitDbSubscribed,
@@ -31,8 +38,8 @@ import {
   setCloudKitDbSubscribed,
 } from './settings';
 import {
-  ENTITY_SYNC_FIELDS,
   bumpSharePushAttempt,
+  clearedEntityFields,
   deleteCloudRecord,
   deleteSharePush,
   enqueueSharePush,
@@ -46,6 +53,7 @@ import {
   getShareForEntity,
   getZoneChangeToken,
   getZonesForDocument,
+  isAttachedToMedicalRecord,
   markZoneSyncError,
   markZoneSyncSuccess,
   recordShare,
@@ -118,6 +126,7 @@ export type LocalTable =
   | 'documents';
 
 export async function isCloudKitAvailable(): Promise<boolean> {
+  if (!FEATURES.icloudSharing) return false;
   try {
     const { available } = await native().isAvailable();
     return available;
@@ -741,11 +750,15 @@ async function flushZoneGroup(rows: PendingSharePush[]): Promise<void> {
         recordName: row.record_name,
         recordType: entityType,
         fields,
+        // Doar owner-ul golește câmpuri ale rădăcinii: la un participant, un câmp gol
+        // poate însemna „versiunea lui veche nu l-a primit", nu „l-a șters".
+        cleared: scope === 'private' ? clearedEntityFields(entityType, fields) : [],
         mustExist: scope === 'shared',
       });
     } else {
       const doc = await getDocumentById(row.record_name);
-      const shareable = doc ? toShareableDocument(doc) : null;
+      const shareable =
+        doc && !(await isAttachedToMedicalRecord(doc.id)) ? toShareableDocument(doc) : null;
       if (!shareable) {
         // documentul a dispărut local sau a devenit medical între timp — tombstone
         // doar dacă exista deja pe server, altfel nu inventăm un delete pentru
@@ -880,6 +893,8 @@ export function syncSharedEntities(): Promise<void> {
 
 async function runSyncSharedEntities(): Promise<void> {
   if (!(await isCloudKitAvailable())) return;
+
+  await repairSharedFileExtensions();
 
   // Întâi înregistrează zonele nou-acceptate/dispărute.
   await reconcileParticipantShares();
@@ -1033,24 +1048,32 @@ async function syncOneZone(share: SharedEntity): Promise<void> {
   });
   // Apply + token în ACEEAȘI tranzacție SQLite — crash mid-apply nu pierde
   // schimbări (tokenul avansează doar împreună cu datele).
+  const replaced: string[] = [];
   await db.withTransactionAsync(async () => {
-    await applyFetchedRecords(share, records);
+    replaced.push(...(await applyFetchedRecords(share, records)));
     await applyDeletions(share, deletedRecordNames);
     await setZoneChangeToken(share.zone_name, newToken);
   });
+  // Abia după commit: un rollback lasă rândurile spre fișierele vechi.
+  await removeSharedFiles(replaced);
 }
 
-async function applyFetchedRecords(share: SharedEntity, records: FetchedRecord[]): Promise<void> {
+/** Întoarce copiile din `shared/` pe care recordurile primite le-au înlocuit. */
+async function applyFetchedRecords(
+  share: SharedEntity,
+  records: FetchedRecord[]
+): Promise<string[]> {
+  const replaced: string[] = [];
   const { entity, documents, pages } = parseFetchedRecords(records);
   if (share.role === 'participant' && entity && isStoppedRoot(entity.fields)) {
     // Owner-ul a oprit partajarea: copia rămâne, zona nu se mai trage. Cine n-are
     // încă entitatea (a intrat pe link după oprire) nu primește nimic.
     const arrived = await hasLocalEntity(share);
     await markOwnerStopped(share.zone_name);
-    if (!arrived) return;
+    if (!arrived) return replaced;
   }
   if (entity && (await shouldApplyRecord(share.zone_name, entity))) {
-    await applyEntityRow(share.entity_type, entity.recordName, entity.fields);
+    await upsertReceivedEntity(share.entity_type, entity.recordName, entity.fields);
     await rememberAppliedRecord(
       share.zone_name,
       entity.recordName,
@@ -1061,7 +1084,8 @@ async function applyFetchedRecords(share: SharedEntity, records: FetchedRecord[]
   }
   for (const doc of documents) {
     if (!(await shouldApplyRecord(share.zone_name, doc))) continue;
-    await applyDocumentRow(share, doc);
+    const oldPath = await applyDocumentRow(share, doc);
+    if (oldPath) replaced.push(oldPath);
     await rememberAppliedRecord(
       share.zone_name,
       doc.recordName,
@@ -1074,7 +1098,8 @@ async function applyFetchedRecords(share: SharedEntity, records: FetchedRecord[]
   // `document_pages.document_id` n-are FK, deci ordinea nu contează.
   for (const page of pages) {
     if (!(await shouldApplyRecord(share.zone_name, page))) continue;
-    await applyPageRow(share, page);
+    const oldPath = await applyPageRow(share, page);
+    if (oldPath) replaced.push(oldPath);
     await rememberAppliedRecord(
       share.zone_name,
       page.recordName,
@@ -1083,6 +1108,7 @@ async function applyFetchedRecords(share: SharedEntity, records: FetchedRecord[]
       page.changeTag
     );
   }
+  return replaced;
 }
 
 /**
@@ -1117,54 +1143,21 @@ async function rememberAppliedRecord(
 }
 
 /**
- * Upsert NON-DESTRUCTIV pe DOAR coloanele din whitelist (`ENTITY_SYNC_FIELDS`),
- * NICIODATĂ `INSERT OR REPLACE` — coloane locale în afara whitelist-ului
- * (nimic azi pe entități, dar tiparul rămâne valabil dacă apar) supraviețuiesc.
- */
-async function applyEntityRow(
-  entityType: EntityType,
-  recordName: string,
-  fields: Record<string, string>
-): Promise<void> {
-  const table = shareEntityTable(entityType);
-  if (!table) return;
-  if (!fields.name) return; // NOT NULL guard — record de sistem/payload incomplet
-
-  const allowed =
-    (ENTITY_SYNC_FIELDS as Partial<Record<EntityType, readonly string[]>>)[entityType] ?? [];
-  const cols = allowed.filter(c => c in fields);
-  const setClause =
-    cols.length > 0 ? cols.map(c => `${c} = excluded.${c}`).join(', ') : 'name = excluded.name';
-  const createdAt = fields.created_at ?? new Date().toISOString();
-  const allCols = ['id', ...cols, 'created_at'];
-
-  await db.runAsync(
-    `INSERT INTO ${table} (${allCols.join(', ')}) VALUES (${allCols.map(() => '?').join(', ')})
-     ON CONFLICT(id) DO UPDATE SET ${setClause}`,
-    [recordName, ...cols.map(c => fields[c]), createdAt]
-  );
-
-  // Ordinea globală din lista Entități: fără un rând în `entity_order`, entitatea
-  // primită se duce DUPĂ toate entitățile proprii (vezi sortarea din
-  // `app/(tabs)/entitati/index.tsx`) — invizibilă în practică la o listă lungă.
-  // `assignNextOrder` o pune în TOP, la fel ca o entitate nou creată local.
-  const hasOrder = await db.getFirstAsync<{ cnt: number }>(
-    'SELECT COUNT(*) AS cnt FROM entity_order WHERE entity_type = ? AND entity_id = ?',
-    [entityType, recordName]
-  );
-  if (!hasOrder?.cnt) await assignNextOrder(entityType, recordName);
-}
-
-/**
  * Upsert NON-DESTRUCTIV pe documente — `custom_type_id`, `card_id`, `company_id`,
  * `auto_delete`, `ocr_text`, `file_hash`, `private_notes`, `calendar_event_id`,
  * `ai_summary` etc. rămân intacte la participant. `INSERT OR REPLACE` ar
  * null-ui aceste coloane ȘI CASCADE-șterge copiii (reminders.document_id
  * ON DELETE CASCADE) — regresie descrisă în plan, decizia 4.
  */
-async function applyDocumentRow(share: SharedEntity, rec: FetchedRecord): Promise<void> {
+async function applyDocumentRow(share: SharedEntity, rec: FetchedRecord): Promise<string | null> {
   const mainAsset = rec.assets.find(a => a.key === MAIN_FILE_KEY);
-  const mainRel = mainAsset ? await copyAssetLocally(share, rec.recordName, mainAsset) : null;
+  const mainRel = mainAsset
+    ? await storeSharedAsset(share.zone_name, rec.recordName, mainAsset)
+    : null;
+  const previous = await db.getFirstAsync<{ file_path: string | null }>(
+    'SELECT file_path FROM documents WHERE id = ?',
+    [rec.recordName]
+  );
 
   const f = rec.fields;
   const createdAt = f.created_at ?? new Date().toISOString();
@@ -1180,11 +1173,11 @@ async function applyDocumentRow(share: SharedEntity, rec: FetchedRecord): Promis
        file_path = excluded.file_path`,
     [
       rec.recordName,
-      f.type ?? 'altul',
-      f.issue_date ?? null,
-      f.expiry_date ?? null,
-      f.note ?? null,
-      f.metadata ?? null,
+      f.type || 'altul',
+      f.issue_date || null,
+      f.expiry_date || null,
+      f.note || null,
+      f.metadata || null,
       mainRel,
       createdAt,
     ]
@@ -1207,18 +1200,7 @@ async function applyDocumentRow(share: SharedEntity, rec: FetchedRecord): Promis
       [share.entity_id, rec.recordName]
     );
   }
-}
-
-/** Copiază un CKAsset descărcat (tmp) în DocumentsDirectory; întoarce calea relativă. */
-async function copyAssetLocally(
-  share: SharedEntity,
-  recordName: string,
-  asset: { key: string; path: string }
-): Promise<string> {
-  const rel = `shared/${share.zone_name}/${recordName}_${asset.key}`;
-  await ensureParentDir(rel);
-  await FileSystem.copyAsync({ from: toFileUri(asset.path), to: toFileUri(rel) }).catch(() => {});
-  return rel;
+  return replacedSharedFile(previous?.file_path, mainRel);
 }
 
 /**
@@ -1226,13 +1208,17 @@ async function copyAssetLocally(
  * nu delete-all-and-reinsert ca înainte: paginile sunt acum recorduri
  * independente, care pot sosi câte una, în orice ordine, fără documentul lor.
  */
-async function applyPageRow(share: SharedEntity, rec: FetchedRecord): Promise<void> {
+async function applyPageRow(share: SharedEntity, rec: FetchedRecord): Promise<string | null> {
   const documentId = rec.fields.document_id;
-  if (!documentId) return; // payload incomplet — nu inventăm o pagină orfană
+  if (!documentId) return null; // payload incomplet — nu inventăm o pagină orfană
   const asset = rec.assets.find(a => a.key === PAGE_FILE_KEY);
-  if (!asset) return; // pagină fără fișier n-are ce afișa (file_path e NOT NULL)
+  if (!asset) return null; // pagină fără fișier n-are ce afișa (file_path e NOT NULL)
 
-  const rel = await copyAssetLocally(share, rec.recordName, asset);
+  const rel = await storeSharedAsset(share.zone_name, rec.recordName, asset);
+  const previous = await db.getFirstAsync<{ file_path: string }>(
+    'SELECT file_path FROM document_pages WHERE id = ?',
+    [rec.recordName]
+  );
   const order = Number(rec.fields.page_order ?? '0') || 0;
   await db.runAsync(
     `INSERT INTO document_pages (id, document_id, page_order, file_path, created_at)
@@ -1243,6 +1229,7 @@ async function applyPageRow(share: SharedEntity, rec: FetchedRecord): Promise<vo
        file_path = excluded.file_path`,
     [rec.recordName, documentId, order, rel, new Date().toISOString()]
   );
+  return replacedSharedFile(previous?.file_path, rel);
 }
 
 /**
@@ -1310,12 +1297,6 @@ async function applyDeletions(share: SharedEntity, deletedRecordNames: string[])
       await FileSystem.deleteAsync(toFileUri(p.file_path), { idempotent: true }).catch(() => {});
     }
   }
-}
-
-async function ensureParentDir(relativePath: string): Promise<void> {
-  const abs = toFileUri(relativePath);
-  const dir = abs.slice(0, abs.lastIndexOf('/'));
-  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
 }
 
 // ─────────────────────────────────────────────────────────────────────────

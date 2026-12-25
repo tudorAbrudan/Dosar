@@ -5,6 +5,7 @@ import { Text, View } from '@/components/Themed';
 import { primary } from '@/theme/colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
+import { STORE_NAME } from '@/constants/platformFeatures';
 import { openAppStore } from '@/services/updateCheck';
 
 interface Props {
@@ -43,8 +44,13 @@ export function UpdateBlocker({ version }: Props) {
           ]}
           onPress={() => openAppStore()}
         >
-          <Ionicons name="logo-apple-appstore" size={20} color="#fff" style={styles.btnIcon} />
-          <Text style={styles.btnText}>Actualizează din App Store</Text>
+          <Ionicons
+            name={STORE_NAME === 'App Store' ? 'logo-apple-appstore' : 'logo-google-playstore'}
+            size={20}
+            color="#fff"
+            style={styles.btnIcon}
+          />
+          <Text style={styles.btnText}>Actualizează din {STORE_NAME}</Text>
         </Pressable>
 
         <Text style={[styles.hint, { color: C.textSecondary }]}>

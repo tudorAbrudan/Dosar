@@ -1,8 +1,11 @@
 import { ReactNode } from 'react';
-import { Modal, ScrollView, KeyboardAvoidingView, StyleSheet } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
+import { KeyboardSafeView } from '@/components/ui/KeyboardSafeView';
 import { SheetHeader } from '@/components/ui/SheetHeader';
+
+const Container = Platform.OS === 'android' ? KeyboardSafeView : View;
 
 type Props = {
   visible: boolean;
@@ -37,15 +40,10 @@ export function FormSheetModal({
       presentationStyle="pageSheet"
       onRequestClose={saving ? () => {} : onClose}
     >
-      {/* iOS: `padding` se măsoară greșit într-un modal `pageSheet` (sheet-ul
-          nu pornește din vârful ecranului), deci ultimul câmp rămânea sub
-          tastatură. Lăsăm ScrollView-ul să-și ajusteze singur inset-ul la
-          tastatură (`automaticallyAdjustKeyboardInsets`) și dezactivăm padding-ul
-          KAV pe iOS. Pe Android rămâne adjustResize (windowSoftInputMode). */}
-      <KeyboardAvoidingView
-        behavior={undefined}
-        style={[styles.flex, { backgroundColor: C.background }]}
-      >
+      {/* iOS: coordonatele ferestrei nu se potrivesc cu ale tastaturii într-un `pageSheet`,
+          deci ScrollView-ul își ajustează singur inset-ul (`automaticallyAdjustKeyboardInsets`).
+          Android: proprietatea nu există, iar foaia e pe tot ecranul, deci măsurarea e corectă. */}
+      <Container style={[styles.flex, { backgroundColor: C.background }]}>
         <SheetHeader
           title={title}
           onCancel={onClose}
@@ -65,7 +63,7 @@ export function FormSheetModal({
         >
           {children}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </Container>
     </Modal>
   );
 }

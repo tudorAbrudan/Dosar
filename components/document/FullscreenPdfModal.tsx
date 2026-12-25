@@ -1,15 +1,14 @@
 /**
- * Modal fullscreen pentru vizualizarea unui PDF folosind WebView. PDF-urile
- * se randează cu viewer-ul nativ al WebView-ului (suportă pinch-zoom și
- * scroll multi-pagină).
+ * Modal fullscreen pentru vizualizarea unui PDF (pinch-zoom și scroll multi-pagină,
+ * vezi `PdfView`).
  *
  * Counterpart la `FullscreenPhotoModal` — pentru imagini.
  */
-import * as FileSystem from 'expo-file-system/legacy';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useEffect } from 'react';
 import { Modal, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
-import WebView from 'react-native-webview';
+
+import { PdfView } from '@/components/document/PdfView';
 
 interface FullscreenPdfModalProps {
   uri: string | null;
@@ -32,21 +31,11 @@ export function FullscreenPdfModal({ uri, onClose }: FullscreenPdfModalProps) {
       animationType="fade"
       statusBarTranslucent
       supportedOrientations={['portrait', 'landscape']}
+      onRequestClose={onClose}
     >
       <View style={styles.overlay}>
         <StatusBar hidden />
-        {uri && (
-          <WebView
-            source={{ uri }}
-            style={{ flex: 1 }}
-            originWhitelist={['file://*', '*']}
-            allowFileAccess
-            allowFileAccessFromFileURLs
-            allowUniversalAccessFromFileURLs
-            allowingReadAccessToURL={FileSystem.documentDirectory ?? undefined}
-            scrollEnabled
-          />
-        )}
+        {uri && <PdfView uri={uri} style={styles.pdf} />}
         <Pressable style={styles.closeBtn} onPress={onClose}>
           <Text style={styles.closeBtnText}>✕</Text>
         </Pressable>
@@ -59,6 +48,7 @@ const styles = StyleSheet.create({
   // PDF viewer e intenționat dark (theme-neutral overlay).
   // eslint-disable-next-line local-rules/no-hardcoded-hex-colors
   overlay: { flex: 1, backgroundColor: '#000' },
+  pdf: { flex: 1 },
   closeBtn: {
     position: 'absolute',
     top: 60,

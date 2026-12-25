@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { FEATURES } from '@/constants/platformFeatures';
 import Colors from '@/constants/Colors';
 import { primary, statusColors } from '@/theme/colors';
 import { iconColors } from '@/theme/iconColors';
@@ -97,36 +98,45 @@ export function BackupSection({
 }: BackupSectionProps) {
   const C = Colors[scheme];
   const line = cloudStatusLine(cloudStatus, lastBackupAt, statusLoading, statusError);
-  const [zipOpen, setZipOpen] = useState(false);
+  const [zipOpen, setZipOpen] = useState(!FEATURES.cloudBackup);
   const zipBusy = exporting || importing;
   return (
     <SectionCard title="Backup și restaurare" scheme={scheme}>
-      {/* Plăcuța colorată + săgeata verde spun „apasă aici": ca rând simplu, iCloud Backup se
+      {FEATURES.cloudBackup ? (
+        <>
+          {/* Plăcuța colorată + săgeata verde spun „apasă aici": ca rând simplu, iCloud Backup se
           citea ca antetul blocului ZIP de sub el, nu ca un buton. */}
-      <Pressable
-        style={({ pressed }) => [
-          styles.cloudTile,
-          { backgroundColor: C.primaryTint },
-          pressed && styles.pressed,
-        ]}
-        onPress={onOpenCloudBackup}
-        accessibilityRole="button"
-        accessibilityLabel={`iCloud Backup. ${line.text}`}
-        accessibilityHint="Deschide setările backup-ului automat"
-      >
-        <View style={[styles.rowIcon, { backgroundColor: iconColors.primary.bg }]}>
-          <Ionicons name={line.icon} size={18} color={iconColors.primary.fg} />
-        </View>
-        <View style={styles.rowLabelWrap}>
-          <Text style={[styles.rowLabel, { color: C.text }]}>iCloud Backup</Text>
-          {/* Punctul e glif în text: crește cu Dynamic Type și stă pe primul rând la wrap. */}
-          <Text style={[styles.rowSub, styles.statusLine, { color: C.textSecondary }]}>
-            {line.dot ? <Text style={{ color: line.dot }}>{'● '}</Text> : null}
-            {line.text}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={primary} />
-      </Pressable>
+          <Pressable
+            style={({ pressed }) => [
+              styles.cloudTile,
+              { backgroundColor: C.primaryTint },
+              pressed && styles.pressed,
+            ]}
+            onPress={onOpenCloudBackup}
+            accessibilityRole="button"
+            accessibilityLabel={`iCloud Backup. ${line.text}`}
+            accessibilityHint="Deschide setările backup-ului automat"
+          >
+            <View style={[styles.rowIcon, { backgroundColor: iconColors.primary.bg }]}>
+              <Ionicons name={line.icon} size={18} color={iconColors.primary.fg} />
+            </View>
+            <View style={styles.rowLabelWrap}>
+              <Text style={[styles.rowLabel, { color: C.text }]}>iCloud Backup</Text>
+              {/* Punctul e glif în text: crește cu Dynamic Type și stă pe primul rând la wrap. */}
+              <Text style={[styles.rowSub, styles.statusLine, { color: C.textSecondary }]}>
+                {line.dot ? <Text style={{ color: line.dot }}>{'● '}</Text> : null}
+                {line.text}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={primary} />
+          </Pressable>
+        </>
+      ) : (
+        <Text style={[styles.noCloud, { color: C.textSecondary }]}>
+          Datele stau doar pe acest telefon. Exportă din când în când un fișier ZIP și păstrează-l
+          în altă parte, de exemplu în Google Drive: e singura copie dacă pierzi telefonul.
+        </Text>
+      )}
 
       {/* Exportul/importul ZIP e o unealtă ocazională: stă închis, ca să nu concureze cu iCloud.
           Rândul și panoul sunt un singur copil al cardului, ca linia să nu cadă între ele. */}
@@ -154,8 +164,9 @@ export function BackupSection({
         {zipOpen && (
           <View style={styles.zipPanel}>
             <Text style={[styles.hint, { color: C.textSecondary }]}>
-              Un fișier cu datele și pozele, pe care îl păstrezi unde vrei (Files, calculator).
-              Fișierul nu e criptat. Importul adaugă doar ce lipsește de pe telefon.
+              Un fișier cu datele și pozele, pe care îl păstrezi unde vrei (
+              {FEATURES.cloudBackup ? 'Files, calculator' : 'Google Drive, calculator'}). Fișierul
+              nu e criptat. Importul adaugă doar ce lipsește de pe telefon.
             </Text>
             <View style={styles.btnPair}>
               <AppButton
@@ -220,6 +231,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   zipPanel: { paddingBottom: 16 },
+  noCloud: { fontSize: 13, lineHeight: 18, marginVertical: 12 },
   hint: { fontSize: 12, lineHeight: 18, marginBottom: 12 },
   btnPair: { flexDirection: 'row', gap: 10 },
   btn: { flex: 1, paddingHorizontal: 12 },

@@ -91,7 +91,7 @@ function auditSource(relPath, source) {
     // să fie deja închis cu `)` corespunzător înainte de linia curentă —
     // verificare simplă: dacă în ctx există `Alert.alert(`, presupunem că
     // suntem în interiorul ei (regex-ul nostru e per-linie).
-    if (!/Alert\.alert\s*\(/.test(ctx)) continue;
+    if (!/(Alert\.alert|showActionMenu)\s*\(/.test(ctx)) continue;
     violations.push({
       file: relPath,
       line: i + 1,

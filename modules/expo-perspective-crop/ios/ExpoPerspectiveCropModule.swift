@@ -62,7 +62,7 @@ public class ExpoPerspectiveCropModule: Module {
       }
 
       let tmpURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("crop_\(Int(Date().timeIntervalSince1970 * 1000)).jpg")
+        .appendingPathComponent("crop_\(UUID().uuidString).jpg")
       try jpeg.write(to: tmpURL)
 
       return [

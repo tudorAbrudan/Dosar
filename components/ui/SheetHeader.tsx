@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
@@ -41,6 +42,7 @@ export function SheetHeader({
 }: Props) {
   const scheme = (useColorScheme() ?? 'light') as 'light' | 'dark';
   const C = Colors[scheme];
+  const insets = useSafeAreaInsets();
   const saveOff = saving || saveDisabled;
   const cancelOff = saving || cancelDisabled;
 
@@ -49,6 +51,8 @@ export function SheetHeader({
       style={[
         styles.header,
         { borderBottomColor: C.border, backgroundColor },
+        // Pe Android un „pageSheet" e pe tot ecranul, sub bara de stare.
+        Platform.OS === 'android' && { paddingTop: insets.top + 10 },
         paddingTop != null && { paddingTop },
       ]}
     >

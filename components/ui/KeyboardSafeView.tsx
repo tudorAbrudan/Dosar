@@ -1,5 +1,13 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { Keyboard, LayoutAnimation, Platform, StyleProp, View, ViewStyle } from 'react-native';
+import {
+  Keyboard,
+  LayoutAnimation,
+  Platform,
+  StyleProp,
+  View,
+  ViewStyle,
+  type KeyboardEvent,
+} from 'react-native';
 
 type Props = {
   style?: StyleProp<ViewStyle>;
@@ -7,7 +15,7 @@ type Props = {
 };
 
 /**
- * Înlocuiește `KeyboardAvoidingView` pe iOS. KAV calculează suprapunerea cu
+ * Înlocuiește `KeyboardAvoidingView`. KAV calculează suprapunerea cu
  * tastatura din `frame.y` relativ la PĂRINTE, deci cere un `keyboardVerticalOffset`
  * ghicit (header, tab bar, rând de tab-uri…) și greșește de fiecare dată când
  * deasupra lui mai e ceva — câmpul de scris rămânea sub tastatură (chat medical,
@@ -23,8 +31,7 @@ export function KeyboardSafeView({ style, children }: Props) {
   const [inset, setInset] = useState(0);
 
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
-    const sub = Keyboard.addListener('keyboardWillChangeFrame', e => {
+    const onFrame = (e: KeyboardEvent) => {
       const { screenY, height } = e.endCoordinates;
       const { duration } = e;
       outerRef.current?.measureInWindow((_x, y, _w, h) => {
@@ -34,8 +41,18 @@ export function KeyboardSafeView({ style, children }: Props) {
         }
         setInset(overlap);
       });
-    });
-    return () => sub.remove();
+    };
+    if (Platform.OS === 'ios') {
+      const sub = Keyboard.addListener('keyboardWillChangeFrame', onFrame);
+      return () => sub.remove();
+    }
+    // Android desenează edge-to-edge, deci fereastra nu se mai micșorează la tastatură.
+    // Dacă pe un model totuși o face, suprapunerea măsurată e 0 și nu se adaugă nimic.
+    const subs = [
+      Keyboard.addListener('keyboardDidShow', onFrame),
+      Keyboard.addListener('keyboardDidHide', () => setInset(0)),
+    ];
+    return () => subs.forEach(s => s.remove());
   }, []);
 
   return (

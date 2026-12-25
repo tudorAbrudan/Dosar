@@ -37,7 +37,7 @@ public class PdfRendererModule: Module {
       }
 
       let tempDir = FileManager.default.temporaryDirectory
-      let outPath = tempDir.appendingPathComponent("pdf_page_\(pageIndex)_\(Int(Date().timeIntervalSince1970)).jpg")
+      let outPath = tempDir.appendingPathComponent("pdf_page_\(UUID().uuidString).jpg")
       guard let data = image.jpegData(compressionQuality: 0.9) else {
         throw NSError(domain: "PdfRenderer", code: 3,
           userInfo: [NSLocalizedDescriptionKey: "Cannot encode image"])

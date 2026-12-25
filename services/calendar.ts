@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { DOCUMENT_TYPE_LABELS } from '@/types';
 import type { DocumentType, VehicleMaintenanceTask } from '@/types';
-import { APP_STORE_URL, SITE_URL } from '@/constants/AppLinks';
+import { SITE_URL } from '@/constants/AppLinks';
 import { getInsuranceOfferUrl } from './insuranceOffers';
 
 // expo-calendar necesită build nativ (expo prebuild + expo run:ios).
@@ -36,6 +36,7 @@ async function getDefaultCalendarId(): Promise<string | null> {
     return (icloud ?? local ?? calendars.find(c => c.allowsModifications))?.id ?? null;
   }
 
+  // Android: conturile sunt „owner" pe calendarul propriu, de obicei Google.
   const google = calendars.find(c => c.accessLevel === 'owner' && c.allowsModifications);
   return (google ?? calendars.find(c => c.allowsModifications))?.id ?? null;
 }
@@ -310,7 +311,6 @@ function buildMaintenanceNotes(task: VehicleMaintenanceTask, vehicleName: string
   }
   lines.push('');
   lines.push(`Reamintire de la Dosar · ${SITE_URL}`);
-  lines.push(`App Store: ${APP_STORE_URL}`);
   return lines.join('\n');
 }
 
@@ -345,7 +345,7 @@ export async function addMaintenanceCalendarEvent(
         { relativeOffset: -7 * 24 * 60 }, // 7 zile înainte
         { relativeOffset: 0 }, // la ora scadenței
       ],
-      url: APP_STORE_URL,
+      url: SITE_URL,
       timeZone: 'Europe/Bucharest',
     });
     return eventId ?? null;
@@ -384,7 +384,7 @@ export async function updateMaintenanceCalendarEvent(
       startDate,
       endDate,
       alarms: [{ relativeOffset: -7 * 24 * 60 }, { relativeOffset: 0 }],
-      url: APP_STORE_URL,
+      url: SITE_URL,
       timeZone: 'Europe/Bucharest',
     });
     return eventId;

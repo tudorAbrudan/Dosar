@@ -10,7 +10,7 @@ const BULLETS = [
   'Datele și fișierele stau pe acest dispozitiv (SQLite, local). Nu există cont online obligatoriu.',
   'Poți atașa fotografii, scan-uri și fișiere PDF la orice document — totul rămâne local.',
   'Asistentul AI (chat) este opțional: îl activezi explicit din tabul Asistent. Poate fi configurat sau dezactivat oricând din Setări → Date și confidențialitate.',
-  'Exportul de backup (JSON) este opțional și sub controlul tău (Drive, iCloud, Fișiere).',
+  'Backup-ul (fișier ZIP) îl faci când vrei și îl păstrezi unde vrei.',
 ];
 
 interface WelcomeStepProps {

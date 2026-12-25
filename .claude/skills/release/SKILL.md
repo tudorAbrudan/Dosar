@@ -1,6 +1,6 @@
 ---
 name: release
-description: Pregătește un release Dosar pentru App Store — audit verde, bump de versiune sincron în app.json/package.json/Info.plist/pbxproj, commit „Bump version". Folosire - /release patch|minor|major|x.y.z
+description: Pregătește un release Dosar pentru App Store și Google Play — audit verde, bump de versiune sincron în app.json/package.json/Info.plist/pbxproj/build.gradle, commit „Bump version". Folosire - /release patch|minor|major|x.y.z
 disable-model-invocation: true
 argument-hint: "patch|minor|major|x.y.z"
 ---
@@ -23,11 +23,11 @@ node scripts/bump-version.js $ARGUMENTS --dry-run   # arată 3.15.2 (79) → …
 node scripts/bump-version.js $ARGUMENTS
 ```
 
-Scriptul scrie în toate cele 4 locuri și rulează singur `--check` la final. **Nu edita manual** Info.plist / pbxproj — Info.plist ține versiunea literal, iar un bump parțial produce un archive cu versiunea veche și app + Share Extension nesincronizate.
+Scriptul scrie în toate locurile (iOS și Android primesc aceeași versiune și același număr de build) și rulează singur `--check` la final. **Nu edita manual** Info.plist / pbxproj — Info.plist ține versiunea literal, iar un bump parțial produce un archive cu versiunea veche și app + Share Extension nesincronizate.
 
 ## 3. Commit
 
-Doar `app.json` și `package.json` (`ios/` e gitignored):
+Doar `app.json` și `package.json` (`ios/` și `android/` sunt gitignored):
 
 ```bash
 git add app.json package.json
@@ -43,6 +43,8 @@ Spune-i userului:
 2. În Organizer, verifică că apare **<X.Y.Z> (<N>)** — dacă apare versiunea veche, Info.plist nu s-a actualizat (rulează `node scripts/bump-version.js --check`).
 3. Distribute → App Store Connect.
 
+4. Android, din același commit: `cd android && ./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab` → Play Console, aceeași versiune. Cele două magazine aprobă la momente diferite; versiunea trimisă trebuie să fie aceeași. Nu publica doar pe o platformă fără să-i spui userului.
+
 Workflow-ul acceptat e direct-to-live (fără gate TestFlight) cât timp feature-urile noi n-au useri externi reali — nu recomanda TestFlight-first implicit.
 
 ## Raport final
@@ -50,4 +52,4 @@ Workflow-ul acceptat e direct-to-live (fără gate TestFlight) cât timp feature
 - versiunea veche → nouă, build-ul
 - rezultatul `npm run audit` și `--check`
 - hash-ul commit-ului
-- ce rămâne de făcut manual (archive, upload, push)
+- ce rămâne de făcut manual, pe fiecare platformă (archive, bundle, upload, push)

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StyleSheet, Alert, Pressable, ActivityIndicator } from 'react-native';
+import { showActionMenu } from '@/components/ui/ActionMenu';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useTheme } from '@react-navigation/native';
 import { useColorScheme } from '@/components/useColorScheme';
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Text, View, ThemedTextInput } from '@/components/Themed';
 import { FormPageScreen } from '@/components/ui/FormPageScreen';
@@ -74,6 +73,7 @@ import { useEntities } from '@/hooks/useEntities';
 import { useDocumentReadOnly } from '@/hooks/useShareReadOnly';
 import { ReadOnlyShareBanner } from '@/components/ReadOnlyShareBanner';
 import { EXPIRY_FIELD_LABEL } from '@/types/documentFields';
+import { ensurePhotoLibraryAccess, pickDocument, pickImages } from '@/services/pickers';
 
 export default function EditDocumentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -540,17 +540,16 @@ export default function EditDocumentScreen() {
 
   function handleAddPage() {
     if (blockIfReadOnly()) return;
-    Alert.alert('Adaugă pagină', '', [
+    showActionMenu('Adaugă pagină', '', [
       { text: 'Scanează document', onPress: scanAndAddPages },
       {
         text: 'Galerie',
         onPress: async () => {
-          const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (status !== 'granted') {
+          if (!(await ensurePhotoLibraryAccess())) {
             Alert.alert('Permisiune', 'Este nevoie de acces la galerie.');
             return;
           }
-          const result = await ImagePicker.launchImageLibraryAsync({
+          const result = await pickImages({
             mediaTypes: ['images'],
             quality: 1,
           });
@@ -561,7 +560,7 @@ export default function EditDocumentScreen() {
         text: 'Din Fișiere',
         onPress: async () => {
           try {
-            const result = await DocumentPicker.getDocumentAsync({
+            const result = await pickDocument({
               type: 'image/*',
               copyToCacheDirectory: true,
             });
@@ -577,7 +576,7 @@ export default function EditDocumentScreen() {
         text: 'Adaugă PDF',
         onPress: async () => {
           try {
-            const result = await DocumentPicker.getDocumentAsync({
+            const result = await pickDocument({
               type: 'application/pdf',
               copyToCacheDirectory: true,
             });

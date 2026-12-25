@@ -1,7 +1,7 @@
 {
   "name": "pdf-renderer",
   "version": "1.0.0",
-  "description": "Renders PDF pages to JPEG using iOS PDFKit",
+  "description": "Renders PDF pages to JPEG (PDFKit on iOS, PdfRenderer on Android)",
   "main": "src/index",
   "types": "src/index",
   "ios": {

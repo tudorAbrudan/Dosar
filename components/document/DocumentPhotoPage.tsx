@@ -2,10 +2,9 @@
  * Pagină individuală în DocumentPhotoSection — imagine/PDF + bara de acțiuni
  * (reorder ↑↓, rotire stânga/dreapta, șterge).
  */
-import { Image, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import * as FileSystem from 'expo-file-system/legacy';
-import { WebView } from 'react-native-webview';
+import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { PdfView } from '@/components/document/PdfView';
 import { Text } from '@/components/Themed';
 import Colors from '@/constants/Colors';
 import { primary, statusColors } from '@/theme/colors';
@@ -57,30 +56,7 @@ export function DocumentPhotoPage({
       )}
       <View style={[styles.imageContainer, { width: screenWidth - 40 }]}>
         {pageIsPdf ? (
-          Platform.OS === 'ios' ? (
-            <WebView
-              source={{ uri: page.uri.startsWith('file://') ? page.uri : `file://${page.uri}` }}
-              style={[styles.pdfWebView, { width: screenWidth - 40 }]}
-              originWhitelist={['file://*', '*']}
-              allowFileAccess
-              allowFileAccessFromFileURLs
-              allowUniversalAccessFromFileURLs
-              allowingReadAccessToURL={FileSystem.documentDirectory ?? undefined}
-            />
-          ) : (
-            <View
-              style={[
-                styles.pdfPlaceholder,
-                { width: screenWidth - 40, backgroundColor: C.surface, borderColor: C.border },
-              ]}
-            >
-              <Text style={styles.pdfIcon}>📄</Text>
-              <Text style={[styles.pdfLabel, { color: C.text }]}>Document PDF</Text>
-              <Text style={[styles.pdfSubLabel, { color: C.textSecondary }]}>
-                Vizualizare disponibilă după salvare
-              </Text>
-            </View>
-          )
+          <PdfView uri={page.uri} style={[styles.pdf, { width: screenWidth - 40 }]} />
         ) : (
           <Image
             source={{ uri: page.uri }}
@@ -170,19 +146,7 @@ const styles = StyleSheet.create({
   },
   imageContainer: { position: 'relative' },
   image: { height: 260 },
-  pdfWebView: { height: 420, borderRadius: 8 },
-  pdfPlaceholder: {
-    height: 180,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-  },
-  pdfIcon: { fontSize: 40 },
-  pdfLabel: { fontSize: 16, fontWeight: '600' },
-  pdfSubLabel: { fontSize: 12, textAlign: 'center', paddingHorizontal: 16 },
+  pdf: { height: 420, borderRadius: 8 },
   fullscreenBtn: {
     position: 'absolute',
     top: 8,

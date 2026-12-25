@@ -121,6 +121,11 @@ export interface PushRecord {
   recordType: string;
   fields: Record<string, string>;
   /**
+   * Câmpuri golite local. Devin șir gol pe server, dar numai dacă recordul le are deja:
+   * un câmp nou ar fi respins de schema blocată din Production.
+   */
+  cleared?: string[];
+  /**
    * Setul DORIT de fișiere pentru acest record. Orice cheie `file_*` existentă
    * pe recordul de pe server care NU apare aici e ștearsă (previne CKAsset
    * orfan la eliminarea unei pagini).

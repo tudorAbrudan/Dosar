@@ -15,7 +15,7 @@ paths:
 |-----------|---------|------|
 | Fișiere documente | Device local (`expo-file-system` DocumentsDirectory) | Sursă primară |
 | Metadate (DB) | SQLite local (`expo-sqlite`) | Sursă primară |
-| Backup | ZIP manual + iCloud Drive (`cloudSync.ts`) | Copie externă (Apple-only) |
+| Backup | ZIP manual (ambele platforme) + iCloud Drive (`cloudSync.ts`, doar iOS) | Copie externă |
 | Format backup | **ZIP** (fișier `.zip`) conținând manifest JSON + fișiere organizate | Version 16 (`exportBackup`) |
 
 **Nu există backend pentru date.** Tot ce nu e pe device sau în iCloud e pierdut.
@@ -71,8 +71,9 @@ acte_backup_2024-01-15.zip
 1. Colectează în paralel: persons, properties, vehicles, cards, animals, companies, documents, documentPages, customTypes
 2. Construiește `fileMap` (disk → zip path) pentru documente și pagini
 3. Creează manifest JSON (`backup.json`)
-4. Adaugă fișierele ca base64 în ZIP sub `files/<zipRelPath>`
-5. Scrie ZIP în cache, îl deschide cu `expo-sharing` (Files/iCloud)
+4. Adaugă fișierele în ZIP sub `files/<zipRelPath>`
+5. Arhiva se scrie fișier cu fișier (`zipFile.ts` → `zipStream.ts`), fără compresie; vârful de memorie e cel mai mare document, nu arhiva
+6. Se deschide foaia de trimitere a sistemului
 
 ## Import (`importBackup()`)
 
@@ -89,7 +90,7 @@ Pași:
    - Carduri: by `last4 + nickname`
    - Firme: by `cui` (primar) sau `name` (fallback)
    - CustomTypes: by `name`
-   - Documente: by `type + issue_date + expiry_date`
+   - Documente: `type + issue_date + expiry_date` e doar primul filtru; același document = același hash de fișier, sau (fără hash) aceleași entități și aceeași notă (`isSameDocument`)
 4. ID-ul original se păstrează când e liber (nu există în tabel și nu e cunoscut de registrul de partajare); altfel ID nou + remap FK prin hărțile old→new
 5. Import documentPages cu `document_id` remapat
 
@@ -103,6 +104,8 @@ Folosită de `restoreFromCloud`. Într-o tranzacție: `wipeUserData()` → reins
 - Funcțiile `create*` din servicii primesc `{ id }` opțional DOAR pentru restaurare/import.
 
 ## Reguli de implementare
+
+- **Căi din fișiere externe:** orice cale citită dintr-un ZIP sau manifest trece prin `safeImportPath` (fără `..`, fără `SQLite/`); un fișier deja prezent pe telefon nu se suprascrie la import
 
 - **Câmpuri noi în DB:** orice tabel sau coloană nouă se adaugă în `exportBackup()` (în manifest) și în `importBackup()` (în import loop)
 - **Entitate nouă:** adaugă în manifest, în `buildFileMap()`, în deduplicare import și în `fileMap` reverse

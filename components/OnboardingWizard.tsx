@@ -27,6 +27,7 @@ import { VehicleMgmtStep } from '@/components/onboarding/VehicleMgmtStep';
 import { WelcomeStep } from '@/components/onboarding/WelcomeStep';
 import { ALL_ENTITY_TYPES, DEFAULT_VISIBLE_DOC_TYPES, ENTITY_DOCUMENT_TYPES } from '@/types';
 import type { EntityType, DocumentType } from '@/types';
+import { FEATURES } from '@/constants/platformFeatures';
 import * as settings from '@/services/settings';
 import * as aiProvider from '@/services/aiProvider';
 import type { AiProviderType } from '@/services/aiProvider';
@@ -164,7 +165,7 @@ export default function OnboardingWizard({ onComplete }: Props) {
     DOCS,
     NOTIFICATIONS,
     BACKUP,
-    CLOUD_BACKUP,
+    ...(FEATURES.cloudBackup ? [CLOUD_BACKUP] : []),
     AI_STEP,
     MEDICAL,
     SUMMARY,
@@ -580,7 +581,13 @@ export default function OnboardingWizard({ onComplete }: Props) {
         onDismissed={handleCloudPasswordDismissed}
       />
 
-      <Modal visible={cloudRestoring} transparent animationType="fade">
+      <Modal
+        visible={cloudRestoring}
+        transparent
+        animationType="fade"
+        // Restaurarea nu se poate întrerupe cu „Înapoi”.
+        onRequestClose={() => undefined}
+      >
         <View style={styles.cloudRestoreOverlay}>
           <CloudRestoreProgress progress={cloudRestoreProgress} />
         </View>

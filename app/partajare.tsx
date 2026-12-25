@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  InteractionManager,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,9 +10,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { FEATURES } from '@/constants/platformFeatures';
 import { friendlyCloudKitMessage } from '@/services/cloudShare';
 import { dark, light, onPrimary, primary, statusColors } from '@/theme/colors';
 import { useEntities } from '@/hooks/useEntities';
@@ -119,7 +121,36 @@ export default function PartajareScreen() {
     ownedShares.find(s => s.entity_type === type && s.entity_id === id);
   const isShared = (type: EntityType, id: string) => !!findOwnedShare(type, id);
 
+  const onSendFile = (row: ShareableRow) =>
+    router.push({
+      pathname: '/trimite-pachet',
+      params: { entityType: row.type, entityId: row.id },
+    });
+
   const onShare = (row: ShareableRow) => {
+    if (!available) {
+      onSendFile(row);
+      return;
+    }
+    Alert.alert(
+      'Partajează',
+      `„${row.name}": live prin iCloud, dacă celălalt are iPhone, sau ca fișier, pe orice telefon.`,
+      [
+        { text: 'Anulează', style: 'cancel' },
+        // Din callback-ul alertei, următoarea alertă / navigare așteaptă închiderea ei.
+        {
+          text: 'Live prin iCloud',
+          onPress: () => InteractionManager.runAfterInteractions(() => onShareLive(row)),
+        },
+        {
+          text: 'Trimite ca fișier',
+          onPress: () => InteractionManager.runAfterInteractions(() => onSendFile(row)),
+        },
+      ]
+    );
+  };
+
+  const onShareLive = (row: ShareableRow) => {
     const rowKey = `${row.type}-${row.id}`;
     const doShare = (permission: SharePermission) => {
       setSharingKey(rowKey);
@@ -215,46 +246,75 @@ export default function PartajareScreen() {
     <View style={[styles.container, { backgroundColor: palette.background }]}>
       <Stack.Screen options={{ title: 'Partajare' }} />
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Status iCloud */}
-        <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}>
-          <View style={styles.statusRow}>
-            <Ionicons
-              name={available ? 'cloud-done' : 'cloud-offline'}
-              size={22}
-              color={available ? statusColors.ok : statusColors.warning}
-            />
-            <Text style={[styles.statusText, { color: palette.text }]}>
-              {available ? 'iCloud disponibil' : 'iCloud indisponibil'}
+        {/* Partajarea live există doar pe iPhone; pachetul merge peste tot. */}
+        {FEATURES.icloudSharing ? (
+          <View
+            style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}
+          >
+            <View style={styles.statusRow}>
+              <Ionicons
+                name={available ? 'cloud-done' : 'cloud-offline'}
+                size={22}
+                color={available ? statusColors.ok : statusColors.warning}
+              />
+              <Text style={[styles.statusText, { color: palette.text }]}>
+                {available ? 'iCloud disponibil' : 'iCloud indisponibil'}
+              </Text>
+              <TouchableOpacity onPress={() => void sync()} style={styles.syncBtn}>
+                <Ionicons name="refresh" size={20} color={primary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={[styles.hint, { color: palette.textSecondary }]}>
+              Live prin iCloud: modificările ajung singure la celălalt iPhone. Documentele medicale,
+              notele private și cardurile rămân doar la tine.
             </Text>
-            <TouchableOpacity onPress={() => void sync()} style={styles.syncBtn}>
-              <Ionicons name="refresh" size={20} color={primary} />
-            </TouchableOpacity>
+            {!available ? (
+              <Text style={[styles.hint, { color: statusColors.warning, marginTop: 4 }]}>
+                Telefonul nu e conectat la un cont iCloud (Setări → [numele tău] → iCloud). Poți
+                trimite entitățile ca fișier.
+              </Text>
+            ) : null}
+            {diagnostics.pendingPushCount > 0 ? (
+              <Text style={[styles.hint, { color: statusColors.warning, marginTop: 4 }]}>
+                {diagnostics.pendingPushCount}{' '}
+                {diagnostics.pendingPushCount === 1 ? 'modificare' : 'modificări'} în așteptare de
+                sincronizare.
+              </Text>
+            ) : null}
+            {diagnostics.stuckCount > 0 ? (
+              <Text style={[styles.hint, { color: statusColors.critical, marginTop: 4 }]}>
+                {diagnostics.stuckCount}{' '}
+                {diagnostics.stuckCount === 1 ? 'modificare blocată' : 'modificări blocate'} — au
+                eșuat repetat. Verifică iCloud și conexiunea, apoi apasă „Reîmprospătează".
+              </Text>
+            ) : null}
           </View>
-          <Text style={[styles.hint, { color: palette.textSecondary }]}>
-            Partajează o entitate cu familia. Documentele medicale, notele private și cardurile
+        ) : (
+          <Text style={[styles.hint, styles.lead, { color: palette.textSecondary }]}>
+            Trimiți o entitate cu documentele ei într-un fișier, prin orice aplicație. Se deschide
+            în Dosar pe Android și pe iPhone. Documentele medicale, notele private și cardurile
             rămân doar la tine.
           </Text>
-          {!available ? (
-            <Text style={[styles.hint, { color: statusColors.warning, marginTop: 4 }]}>
-              Telefonul nu e conectat la un cont iCloud, deci partajarea nu poate porni. Setări →
-              [numele tău] → iCloud.
+        )}
+
+        <TouchableOpacity
+          onPress={() => router.push('/primeste-pachet')}
+          accessibilityRole="button"
+          style={[
+            styles.card,
+            styles.receive,
+            { backgroundColor: palette.card, borderColor: palette.border },
+          ]}
+        >
+          <Ionicons name="download-outline" size={22} color={primary} />
+          <View style={styles.rowText}>
+            <Text style={[styles.rowName, { color: palette.text }]}>Am primit un fișier</Text>
+            <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
+              Deschide un pachet „Dosar_….zip”
             </Text>
-          ) : null}
-          {diagnostics.pendingPushCount > 0 ? (
-            <Text style={[styles.hint, { color: statusColors.warning, marginTop: 4 }]}>
-              {diagnostics.pendingPushCount}{' '}
-              {diagnostics.pendingPushCount === 1 ? 'modificare' : 'modificări'} în așteptare de
-              sincronizare.
-            </Text>
-          ) : null}
-          {diagnostics.stuckCount > 0 ? (
-            <Text style={[styles.hint, { color: statusColors.critical, marginTop: 4 }]}>
-              {diagnostics.stuckCount}{' '}
-              {diagnostics.stuckCount === 1 ? 'modificare blocată' : 'modificări blocate'} — au
-              eșuat repetat. Verifică iCloud și conexiunea, apoi apasă „Reîmprospătează".
-            </Text>
-          ) : null}
-        </View>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={palette.textSecondary} />
+        </TouchableOpacity>
 
         {error ? (
           <Text style={[styles.error, { color: statusColors.critical }]}>{error}</Text>
@@ -316,7 +376,7 @@ export default function PartajareScreen() {
                     <TouchableOpacity
                       onPress={() => onShare(row)}
                       style={[styles.actionPrimary, { backgroundColor: primary }]}
-                      disabled={!available || isSharing}
+                      disabled={isSharing}
                     >
                       {isSharing ? (
                         <ActivityIndicator size="small" color={onPrimary} />
@@ -324,7 +384,7 @@ export default function PartajareScreen() {
                         <Ionicons name="share-outline" size={16} color={onPrimary} />
                       )}
                       <Text style={styles.actionPrimaryText}>
-                        {isSharing ? 'Se partajează…' : 'Partajează'}
+                        {isSharing ? 'Se partajează…' : available ? 'Partajează' : 'Trimite'}
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -334,95 +394,101 @@ export default function PartajareScreen() {
           )}
         </View>
 
-        <OrphanedSharesCard
-          shares={orphanedShares}
-          onRevoke={(s, name) => onRevoke({ type: s.entity_type, id: s.entity_id, name })}
-        />
+        {FEATURES.icloudSharing ? (
+          <>
+            <OrphanedSharesCard
+              shares={orphanedShares}
+              onRevoke={(s, name) => onRevoke({ type: s.entity_type, id: s.entity_id, name })}
+            />
 
-        <ClosingSharesCard shares={closings} onCloseNow={onCloseNow} />
+            <ClosingSharesCard shares={closings} onCloseNow={onCloseNow} />
 
-        {/* Partajat cu mine */}
-        <View style={styles.sectionRow}>
-          <Text style={[styles.section, styles.sectionInRow, { color: palette.textSecondary }]}>
-            PARTAJAT CU MINE
-          </Text>
-          <TouchableOpacity onPress={onAcceptByURL} disabled={accepting}>
-            {accepting ? (
-              <ActivityIndicator size="small" color={primary} />
-            ) : (
-              <Text style={[styles.sectionAction, { color: primary }]}>+ Am un link</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-        <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}>
-          {receivedShares.length === 0 ? (
-            <Text style={[styles.empty, { color: palette.textSecondary }]}>
-              Nimic încă. Când cineva îți partajează o entitate, apare aici.
+            {/* Partajat cu mine */}
+            <View style={styles.sectionRow}>
+              <Text style={[styles.section, styles.sectionInRow, { color: palette.textSecondary }]}>
+                PARTAJAT CU MINE
+              </Text>
+              <TouchableOpacity onPress={onAcceptByURL} disabled={accepting}>
+                {accepting ? (
+                  <ActivityIndicator size="small" color={primary} />
+                ) : (
+                  <Text style={[styles.sectionAction, { color: primary }]}>+ Am un link</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+            <View
+              style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}
+            >
+              {receivedShares.length === 0 ? (
+                <Text style={[styles.empty, { color: palette.textSecondary }]}>
+                  Nimic încă. Când cineva îți partajează o entitate, apare aici.
+                </Text>
+              ) : (
+                receivedShares.map((s, idx) => {
+                  const diag = diagnostics.zones.find(z => z.zoneName === s.zone_name);
+                  // Entitatea a ajuns efectiv local? (numele se resolvă din listele
+                  // locale). Dacă nu, rândul nu e „gata" — spune-o explicit, în loc să
+                  // arate un share aparent normal care nu duce nicăieri.
+                  const arrived = entityNameByKey.has(`${s.entity_type}:${s.entity_id}`);
+                  return (
+                    <View
+                      key={s.id}
+                      style={[
+                        styles.row,
+                        idx > 0 && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.emoji}>{ENTITY_TYPE_EMOJI[s.entity_type]}</Text>
+                      <View style={styles.rowText}>
+                        <Text style={[styles.rowName, { color: palette.text }]} numberOfLines={1}>
+                          {entityNameByKey.get(`${s.entity_type}:${s.entity_id}`) ??
+                            s.share_title ??
+                            ENTITY_TYPE_LABELS[s.entity_type]}
+                        </Text>
+                        <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
+                          {/* owner_name e identificatorul opac CloudKit (`_a1b2…`) — a-l
+                              afișa e mai rău decât inutil. */}
+                          {s.owner_display_name ?? 'partajat de cineva'} •{' '}
+                          {PERMISSION_LABELS[s.permission]}
+                        </Text>
+                        {diag?.lastSyncError ? (
+                          <Text
+                            style={[styles.rowDiagnostic, { color: statusColors.critical }]}
+                            numberOfLines={2}
+                          >
+                            Eroare sincronizare: {diag.lastSyncError}
+                          </Text>
+                        ) : !arrived ? (
+                          <Text style={[styles.rowDiagnostic, { color: statusColors.warning }]}>
+                            Datele nu au ajuns încă — apasă ⟳ sus. Dacă rămâne așa, cel care a
+                            partajat trebuie să reîncerce.
+                          </Text>
+                        ) : diag?.lastSyncedAt ? (
+                          <Text style={[styles.rowDiagnostic, { color: palette.textSecondary }]}>
+                            Sincronizat {formatRelativeTime(diag.lastSyncedAt)}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <TouchableOpacity onPress={() => onLeave(s)} style={styles.action}>
+                        <Text style={[styles.actionText, { color: statusColors.critical }]}>
+                          Renunță
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+
+            <Text style={[styles.beta, { color: palette.textSecondary }]}>
+              Funcție în Beta. Sincronizarea live între conturi se validează la testarea pe două
+              dispozitive.
             </Text>
-          ) : (
-            receivedShares.map((s, idx) => {
-              const diag = diagnostics.zones.find(z => z.zoneName === s.zone_name);
-              // Entitatea a ajuns efectiv local? (numele se resolvă din listele
-              // locale). Dacă nu, rândul nu e „gata" — spune-o explicit, în loc să
-              // arate un share aparent normal care nu duce nicăieri.
-              const arrived = entityNameByKey.has(`${s.entity_type}:${s.entity_id}`);
-              return (
-                <View
-                  key={s.id}
-                  style={[
-                    styles.row,
-                    idx > 0 && {
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: palette.border,
-                    },
-                  ]}
-                >
-                  <Text style={styles.emoji}>{ENTITY_TYPE_EMOJI[s.entity_type]}</Text>
-                  <View style={styles.rowText}>
-                    <Text style={[styles.rowName, { color: palette.text }]} numberOfLines={1}>
-                      {entityNameByKey.get(`${s.entity_type}:${s.entity_id}`) ??
-                        s.share_title ??
-                        ENTITY_TYPE_LABELS[s.entity_type]}
-                    </Text>
-                    <Text style={[styles.rowSub, { color: palette.textSecondary }]}>
-                      {/* owner_name e identificatorul opac CloudKit (`_a1b2…`) — a-l
-                          afișa e mai rău decât inutil. */}
-                      {s.owner_display_name ?? 'partajat de cineva'} •{' '}
-                      {PERMISSION_LABELS[s.permission]}
-                    </Text>
-                    {diag?.lastSyncError ? (
-                      <Text
-                        style={[styles.rowDiagnostic, { color: statusColors.critical }]}
-                        numberOfLines={2}
-                      >
-                        Eroare sincronizare: {diag.lastSyncError}
-                      </Text>
-                    ) : !arrived ? (
-                      <Text style={[styles.rowDiagnostic, { color: statusColors.warning }]}>
-                        Datele nu au ajuns încă — apasă ⟳ sus. Dacă rămâne așa, cel care a partajat
-                        trebuie să reîncerce.
-                      </Text>
-                    ) : diag?.lastSyncedAt ? (
-                      <Text style={[styles.rowDiagnostic, { color: palette.textSecondary }]}>
-                        Sincronizat {formatRelativeTime(diag.lastSyncedAt)}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <TouchableOpacity onPress={() => onLeave(s)} style={styles.action}>
-                    <Text style={[styles.actionText, { color: statusColors.critical }]}>
-                      Renunță
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })
-          )}
-        </View>
-
-        <Text style={[styles.beta, { color: palette.textSecondary }]}>
-          Funcție în Beta. Sincronizarea live între conturi se validează la testarea pe două
-          dispozitive.
-        </Text>
+          </>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -436,6 +502,8 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 16, fontWeight: '600', flex: 1 },
   syncBtn: { padding: 4 },
   hint: { fontSize: 13, marginTop: 8, lineHeight: 18 },
+  lead: { marginTop: 0, marginBottom: 16, paddingHorizontal: 4 },
+  receive: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 8 },
   error: { fontSize: 13, marginBottom: 8 },
   section: { fontSize: 12, fontWeight: '600', marginTop: 16, marginBottom: 6, marginLeft: 4 },
   sectionRow: {

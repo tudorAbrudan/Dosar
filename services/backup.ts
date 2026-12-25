@@ -1,9 +1,8 @@
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Sharing from 'expo-sharing';
-import * as DocumentPicker from 'expo-document-picker';
-import JSZip from 'jszip';
 import {
   ALL_ENTITY_TYPES,
+  type Document,
   type DocumentType,
   type EntityType,
   type MedicalRecord,
@@ -18,74 +17,18 @@ import * as fuel from './fuel';
 import * as maintenance from './maintenance';
 import * as serviceProviders from './serviceProviders';
 import { getCustomTypes, createCustomType } from './customTypes';
-import { toFileUri, toRelativePath } from './fileUtils';
-import { sanitizeFolderName, buildEntityFileMap, type EntityNameMaps } from './fileOrganization';
+import { safeImportPath, toFileUri } from './fileUtils';
+import { addVehiclePhotos, buildEntityFileMap, type EntityNameMaps } from './fileOrganization';
+import { readFileBytes, withZipFile, writeFileBytes, writeZipFile } from './zipFile';
+import type { ZipReader } from './zipStream';
+import { utf8ToBytes } from './utf8';
 import { onRestoreSuccess } from './reviewPrompt';
 import { beginImport, waitForShareSyncIdle } from './importState';
 import { resetShareStateAfterWipe } from './shareRegistryReset';
-import { getLocalDbSizeBytes } from './cloud/stats';
 import { db, generateId } from './db';
 import { createRestoreIdAllocator, isIdTakenForImport, rememberId } from './restoreIds';
 import { emit } from './events';
-
-/**
- * Prag (bytes) peste care exportul manual ZIP e riscant din punct de vedere al
- * memoriei, iar UI-ul (Setări → Backup) avertizează înainte de a continua.
- *
- * Raționament: `zip.generateAsync({ type: 'base64' })` construiește TOT arhiva ca un
- * singur string base64 în RAM. La vârf, memoria ≈ 2.5–3× dimensiunea fișierelor brute
- * (JSZip ține conținutul fișierelor + stringul base64 final, ~1.33× peste zip). ~300MB
- * de fișiere înseamnă un vârf de ~0.8–1GB — suficient pentru un jetsam pe device-uri cu
- * puțină memorie, exact pe utilizatorii cu cele mai multe date. Sub prag, comportamentul
- * de export rămâne neschimbat; peste prag recomandăm backup-ul în iCloud (streaming pe
- * fișiere, fără arhivă in-memory).
- */
-export const EXPORT_SIZE_WARN_BYTES = 300 * 1024 * 1024;
-
-/**
- * Estimează dimensiunea totală (bytes) a datelor care vor intra în ZIP-ul de backup:
- * suma mărimilor pe disc ale tuturor fișierelor (documente, pagini, poze vehicule) plus
- * dimensiunea DB-ului SQLite local ca proxy pentru manifestul JSON (conservator, de
- * același ordin de mărime, fără a reconstrui manifestul).
- *
- * Termenul dominant sunt fișierele binare; manifestul e neglijabil pe biblioteci mari.
- * Fișierele lipsă / inaccesibile contribuie 0 (sunt oricum sărite la export). Folosit de
- * UI ca să decidă dacă avertizează asupra riscului de memorie înainte de export.
- */
-export async function estimateBackupSizeBytes(): Promise<number> {
-  const rows = await db.getAllAsync<{ file_path: string }>(
-    `SELECT file_path FROM documents WHERE file_path IS NOT NULL AND file_path != ''
-     UNION
-     SELECT file_path FROM document_pages WHERE file_path IS NOT NULL AND file_path != ''
-     UNION
-     SELECT photo_uri AS file_path FROM vehicles WHERE photo_uri IS NOT NULL AND photo_uri != ''`
-  );
-  let total = 0;
-  for (const r of rows) {
-    try {
-      const info = await FileSystem.getInfoAsync(toFileUri(r.file_path));
-      if (info.exists && 'size' in info && typeof info.size === 'number') {
-        total += info.size;
-      }
-    } catch {
-      // Fișier inaccesibil — contribuie 0, la fel ca la export.
-    }
-  }
-  total += await getLocalDbSizeBytes();
-  return total;
-}
-
-/**
- * Citește un fișier ca base64. Returnează null dacă nu există sau nu poate fi citit.
- */
-async function readFileBase64(storedPath: string): Promise<string | null> {
-  try {
-    const uri = toFileUri(storedPath);
-    return await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-  } catch {
-    return null;
-  }
-}
+import { pickDocument, shareFile } from './pickers';
 
 /**
  * Exportă toate datele ca fișier ZIP conținând:
@@ -177,14 +120,7 @@ export async function exportBackup(): Promise<void> {
   };
   const fileMap = buildEntityFileMap(documents, allPages, maps);
 
-  // Task 17: include vehicle photos in ZIP
-  for (const v of vehicles) {
-    if (!v.photo_uri) continue;
-    const rel = toRelativePath(v.photo_uri);
-    if (!rel || fileMap[rel]) continue;
-    const folder = sanitizeFolderName(v.name);
-    fileMap[rel] = `Vehicule/${folder}/photo.jpg`;
-  }
+  addVehiclePhotos(fileMap, vehicles);
 
   const manifest = {
     version: 16, // v16: document_entities inclus în manifest (restore fidelity 2026-07)
@@ -213,34 +149,20 @@ export async function exportBackup(): Promise<void> {
     reminders,
   };
 
-  const zip = new JSZip();
-  zip.file('backup.json', JSON.stringify(manifest, null, 2));
-
-  for (const [diskRelPath, zipRelPath] of Object.entries(fileMap)) {
-    try {
-      const b64 = await readFileBase64(diskRelPath);
-      if (b64) {
-        zip.file(`files/${zipRelPath}`, b64, { base64: true });
-      }
-    } catch {
-      // Fișier inaccesibil — continuă fără el
-    }
-  }
-
-  // `compression: 'STORE'` (fără DEFLATE): pozele JPG și PDF-urile sunt deja comprimate,
-  // deci DEFLATE nu reduce dimensiunea dar arde CPU și crește vârful de RAM. STORE e deja
-  // default-ul JSZip; îl setăm explicit ca intenția să fie clară și robustă la schimbări de
-  // default. Importul (`JSZip.loadAsync`) citește orice metodă, deci compatibilitatea nu e afectată.
-  const zipBase64 = await zip.generateAsync({ type: 'base64', compression: 'STORE' });
-
   const date = new Date().toISOString().slice(0, 10);
-  const filename = `acte_backup_${date}.zip`;
-  const path = `${FileSystem.cacheDirectory}${filename}`;
+  const path = `${FileSystem.cacheDirectory}acte_backup_${date}.zip`;
 
-  await FileSystem.writeAsStringAsync(path, zipBase64, {
-    encoding: FileSystem.EncodingType.Base64,
+  // Fișier cu fișier, direct pe disc: vârful de memorie e cel mai mare document, nu arhiva.
+  await writeZipFile(path, async zip => {
+    zip.add('backup.json', utf8ToBytes(JSON.stringify(manifest, null, 2)));
+    for (const [diskRelPath, zipRelPath] of Object.entries(fileMap)) {
+      // Fișier lipsă sau inaccesibil — continuă fără el; metadatele rămân în manifest.
+      const bytes = await readFileBytes(toFileUri(diskRelPath));
+      if (bytes) zip.add(`files/${zipRelPath}`, bytes);
+    }
   });
-  await Sharing.shareAsync(path, {
+
+  await shareFile(path, {
     mimeType: 'application/zip',
     dialogTitle: 'Salvează backup',
     UTI: 'public.zip-archive',
@@ -255,42 +177,36 @@ export interface ImportResult {
 
 /**
  * Extrage fișierele dintr-un ZIP și le scrie pe disk.
- * Dacă există fileMap (version 5+), îl folosește pentru a determina calea pe disk.
- * Backward compatible cu version 4 (fără fileMap).
+ * Dacă există fileMap (version 5+), îl folosește pentru a determina calea pe disk;
+ * altfel (version 4) calea din ZIP e chiar calea de pe disk.
+ *
+ * Căile vin dintr-un fișier care poate fi făcut de altcineva, deci trec prin
+ * `safeImportPath`: altfel arhiva putea scrie peste baza de date a aplicației.
  */
-async function extractFilesFromZip(zip: JSZip, fileMap?: Record<string, string>): Promise<void> {
-  const filesFolder = zip.folder('files');
-  if (!filesFolder) return;
-
-  // Reverse map: zipRelPath → diskRelPath (din fileMap al manifestului)
-  const reverseMap = new Map<string, string>();
-  if (fileMap) {
-    for (const [diskPath, zipPath] of Object.entries(fileMap)) {
-      reverseMap.set(zipPath, diskPath);
-    }
+async function extractFilesFromZip(
+  zip: ZipReader,
+  fileMap: Record<string, string> | undefined
+): Promise<string[]> {
+  const diskPathOf = new Map<string, string>();
+  for (const [diskPath, zipPath] of Object.entries(fileMap ?? {})) {
+    diskPathOf.set(zipPath, diskPath);
   }
-
-  const fileEntries: { relativePath: string; file: JSZip.JSZipObject }[] = [];
-  filesFolder.forEach((relativePath, file) => {
-    if (!file.dir) {
-      fileEntries.push({ relativePath, file });
-    }
-  });
-
-  for (const { relativePath, file } of fileEntries) {
+  const errors: string[] = [];
+  for (const entry of zip.entries()) {
+    if (entry.isDirectory || !entry.name.startsWith('files/')) continue;
+    const zipPath = entry.name.slice('files/'.length);
+    const dest = safeImportPath(diskPathOf.get(zipPath) ?? zipPath);
     try {
-      const b64 = await file.async('base64');
-      // Version 5+: folosește reverse map pentru calea pe disk
-      // Version 4 și mai vechi: relativePath din ZIP = calea pe disk
-      const diskRelPath = reverseMap.get(relativePath) ?? relativePath;
-      const dest = `${FileSystem.documentDirectory}${diskRelPath}`;
-      const destDir = dest.substring(0, dest.lastIndexOf('/'));
-      await FileSystem.makeDirectoryAsync(destDir, { intermediates: true });
-      await FileSystem.writeAsStringAsync(dest, b64, { encoding: FileSystem.EncodingType.Base64 });
-    } catch {
-      // Fișier individual inaccesibil — continuă
+      if (!dest) throw new Error('cale nepermisă');
+      // Import peste date existente: versiunea de pe telefon (ex. pagina rotită după
+      // backup) rămâne, la fel ca la restaurarea din cloud.
+      if ((await FileSystem.getInfoAsync(toFileUri(dest))).exists) continue;
+      writeFileBytes(toFileUri(dest), zip.read(entry.name));
+    } catch (e) {
+      errors.push(`Fișier "${zipPath}": ${e instanceof Error ? e.message : 'eroare'}`);
     }
   }
+  return errors;
 }
 
 export interface ApplyManifestOptions {
@@ -342,6 +258,39 @@ export async function applyManifest(
     emit('customTypes:changed');
     emit('settings:changed');
   }
+}
+
+/** Coloanele legacy `<tip>_id` de pe `documents` și harta de ID-uri a fiecăreia. */
+// check-hardcoded-entities-disable-next-cluster
+const DOC_ENTITY_COLUMNS: readonly [keyof Document & string, EntityType][] = [
+  ['person_id', 'person'],
+  ['property_id', 'property'],
+  ['vehicle_id', 'vehicle'],
+  ['card_id', 'card'],
+  ['animal_id', 'animal'],
+  ['company_id', 'company'],
+];
+
+/**
+ * Un document din fișier cu alt ID, dar aceeași cheie (tip + date), e același cu cel de
+ * pe telefon? Cheia singură nu ajunge: buletinul lui Ion, fără date, se potrivea cu al
+ * Anei — dispărea, iar paginile și legătura lui ajungeau la documentul ei (2026-12-23).
+ * Decide conținutul fișierului; fără hash, aceleași entități și aceeași notă. La
+ * îndoială documentul se importă: un duplicat se șterge ușor, unul pierdut nu se vede.
+ */
+function isSameDocument(
+  existing: Document,
+  raw: Record<string, unknown>,
+  entityIdMaps: Map<EntityType, Map<string, string>>
+): boolean {
+  if (existing.file_hash && raw.file_hash) return existing.file_hash === raw.file_hash;
+  if (!!existing.file_path !== !!raw.file_path) return false;
+  if ((existing.note ?? '') !== ((raw.note as string | null) ?? '')) return false;
+  return DOC_ENTITY_COLUMNS.every(([column, type]) => {
+    const oldId = raw[column] as string | null | undefined;
+    const mapped = oldId ? entityIdMaps.get(type)?.get(oldId) : undefined;
+    return (existing[column] ?? null) === (mapped ?? null);
+  });
 }
 
 async function applyManifestBody(
@@ -432,12 +381,12 @@ async function applyManifestBody(
   const existingCustomTypeByName = new Map(
     existingCustomTypes.map(ct => [ct.name.toLowerCase().trim(), ct.id])
   );
-  // Document key: type + issue_date + expiry_date. Primul document cu o cheie câștigă
-  // (cheia nu e unică: două „altul" fără date au aceeași cheie).
-  const existingDocByKey = new Map<string, string>();
+  // Document key: type + issue_date + expiry_date. Cheia NU e unică (două buletine fără
+  // date au aceeași cheie), deci e doar primul filtru: vezi `isSameDocument`.
+  const existingDocsByKey = new Map<string, Document[]>();
   for (const d of existingDocuments) {
     const key = docKeyOf(d.type, d.issue_date, d.expiry_date);
-    if (!existingDocByKey.has(key)) existingDocByKey.set(key, d.id);
+    existingDocsByKey.set(key, [...(existingDocsByKey.get(key) ?? []), d]);
   }
   // Fuel record: dedupe exact (vehicle + date + liters + km_total)
   const existingFuelByKey = new Set(
@@ -548,7 +497,7 @@ async function applyManifestBody(
           id: await ids.claim('vehicles', v.id),
         });
 
-        const oldPhotoRel = v.photo_uri ? toRelativePath(v.photo_uri as string) : undefined;
+        const oldPhotoRel = safeImportPath(v.photo_uri);
         let newPhotoUri: string | null = null;
         if (oldPhotoRel) {
           const oldPath = `${FileSystem.documentDirectory}${oldPhotoRel}`;
@@ -853,15 +802,18 @@ async function applyManifestBody(
       // Același ID + aceeași cheie are prioritate: la re-importul aceluiași fișier,
       // fiecare document se potrivește cu el însuși, nu cu primul cu aceeași cheie
       // (paginile lui s-ar fi adăugat la alt document).
-      const existingDocId = matchExisting('documents', d.id, docKey, () =>
-        existingDocByKey.get(docKey)
+      const existingDocId = matchExisting(
+        'documents',
+        d.id,
+        docKey,
+        () => existingDocsByKey.get(docKey)?.find(e => isSameDocument(e, d, entityIdMaps))?.id
       );
       if (existingDocId) {
         rememberId(docIdMap, d.id, existingDocId);
         skipped++;
         continue;
       }
-      const filePath = d.file_path ? toRelativePath(d.file_path as string) : undefined;
+      const filePath = safeImportPath(d.file_path);
       const created = await docs.createDocument(
         {
           type: d.type as DocumentType,
@@ -890,7 +842,7 @@ async function applyManifestBody(
         { id: await ids.claim('documents', d.id) }
       );
       rememberId(docIdMap, d.id, created.id);
-      // NU adăugăm docKey în existingDocByKey: documentele din același manifest nu
+      // NU adăugăm docKey în existingDocsByKey: documentele din același manifest nu
       // se dedupe între ele (vezi comentariul de mai sus). Harta rămâne snapshot-ul
       // rândurilor preexistente în DB.
       // Propagăm flag-ul de orientare lock-uită pe pagina principală.
@@ -941,7 +893,8 @@ async function applyManifestBody(
       if (!page.document_id || !page.file_path) continue;
       const newDocId = docIdMap.get(page.document_id as string);
       if (!newDocId) continue;
-      const filePath = toRelativePath(page.file_path as string);
+      const filePath = safeImportPath(page.file_path);
+      if (!filePath) continue;
       // ID-ul paginii păstrat contează la partajare: recordul CloudKit al paginii
       // se numește după el (`<doc>__p__<pagină>`), iar la participant e chiar ID-ul.
       const newPageId = await docs.addDocumentPage(newDocId, filePath, {
@@ -1425,8 +1378,13 @@ async function wipeUserData(): Promise<void> {
  * Backward compatibility: backupurile JSON mai vechi sunt importate ca înainte.
  */
 export async function importBackup(): Promise<ImportResult> {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: ['application/zip', 'application/json', 'public.zip-archive', 'public.json'],
+  const result = await pickDocument({
+    // Pe Android managerele de fișiere raportează ZIP-urile cu tipuri diferite, iar un
+    // filtru le-ar arăta gri; conținutul se verifică oricum mai jos.
+    type:
+      Platform.OS === 'android'
+        ? '*/*'
+        : ['application/zip', 'application/json', 'public.zip-archive', 'public.json'],
     copyToCacheDirectory: true,
   });
 
@@ -1441,46 +1399,30 @@ export async function importBackup(): Promise<ImportResult> {
   const isZip =
     name.toLowerCase().endsWith('.zip') ||
     asset.mimeType === 'application/zip' ||
+    asset.mimeType === 'application/x-zip-compressed' ||
     asset.mimeType === 'public.zip-archive';
 
   let payload: Record<string, unknown>;
 
+  let fileErrors: string[] = [];
   if (isZip) {
-    // --- Format ZIP (version 4) ---
-    let zipBase64: string;
-    try {
-      zipBase64 = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-    } catch {
-      throw new Error('Nu s-a putut citi fișierul ZIP.');
-    }
-
-    let zip: JSZip;
-    try {
-      zip = await JSZip.loadAsync(zipBase64, { base64: true });
-    } catch {
-      throw new Error('Fișierul ZIP este invalid sau corupt.');
-    }
-
-    const manifestFile = zip.file('backup.json');
-    if (!manifestFile) {
-      throw new Error('Fișierul ZIP nu conține un manifest valid (backup.json lipsă).');
-    }
-
-    const manifestText = await manifestFile.async('string');
-    try {
-      payload = JSON.parse(manifestText) as Record<string, unknown>;
-    } catch {
-      throw new Error('Manifestul backup.json este invalid.');
-    }
-
-    // Extrage fișierele din ZIP pe disk (pasează fileMap pentru version 5+)
-    const manifestFileMap =
-      payload.fileMap && typeof payload.fileMap === 'object'
-        ? (payload.fileMap as Record<string, string>)
-        : undefined;
-    await extractFilesFromZip(zip, manifestFileMap);
+    // --- Format ZIP (version 4+) ---
+    ({ payload, fileErrors } = await withZipFile(uri, async zip => {
+      if (!zip.has('backup.json')) {
+        throw new Error('Fișierul ZIP nu conține un manifest valid (backup.json lipsă).');
+      }
+      let manifest: Record<string, unknown>;
+      try {
+        manifest = JSON.parse(zip.readText('backup.json')) as Record<string, unknown>;
+      } catch {
+        throw new Error('Manifestul backup.json este invalid.');
+      }
+      const fileMap =
+        manifest.fileMap && typeof manifest.fileMap === 'object'
+          ? (manifest.fileMap as Record<string, string>)
+          : undefined;
+      return { payload: manifest, fileErrors: await extractFilesFromZip(zip, fileMap) };
+    }));
   } else {
     // --- Format JSON vechi (version 1-3) ---
     const json = await FileSystem.readAsStringAsync(uri, {
@@ -1499,9 +1441,10 @@ export async function importBackup(): Promise<ImportResult> {
       for (const [relativePath, base64] of Object.entries(
         payload.images as Record<string, string>
       )) {
+        const dest = safeImportPath(relativePath);
+        if (!dest) continue;
         try {
-          const dest = `${FileSystem.documentDirectory}${relativePath}`;
-          await FileSystem.writeAsStringAsync(dest, base64, {
+          await FileSystem.writeAsStringAsync(toFileUri(dest), base64, {
             encoding: FileSystem.EncodingType.Base64,
           });
         } catch {
@@ -1511,5 +1454,6 @@ export async function importBackup(): Promise<ImportResult> {
     }
   }
 
-  return await applyManifest(payload);
+  const applied = await applyManifest(payload);
+  return { ...applied, errors: [...fileErrors, ...applied.errors] };
 }

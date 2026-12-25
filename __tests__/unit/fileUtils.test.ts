@@ -3,7 +3,7 @@
  * FileSystem.documentDirectory este mockat la 'file:///test/Documents/'
  */
 
-import { toFileUri, toRelativePath } from '@/services/fileUtils';
+import { safeImportPath, toFileUri, toRelativePath } from '@/services/fileUtils';
 
 const DOC_DIR = 'file:///test/Documents/';
 
@@ -58,4 +58,36 @@ describe('toRelativePath', () => {
     const absolute = `${DOC_DIR}acte_backup_2024-01-01.zip`;
     expect(toRelativePath(absolute)).toBe('acte_backup_2024-01-01.zip');
   });
+});
+
+describe('safeImportPath', () => {
+  it.each(['documents/doc_1.jpg', 'vehicles/v1.jpg', 'shared/entity_vehicle_v1/d_file_main.pdf'])(
+    'acceptă %s',
+    p => expect(safeImportPath(p)).toBe(p)
+  );
+
+  it('traduce calea absolută din backup-urile vechi (alt container iOS)', () => {
+    expect(
+      safeImportPath('/var/mobile/Containers/Data/Application/AB-12/Documents/documents/doc_1.jpg')
+    ).toBe('documents/doc_1.jpg');
+  });
+
+  it.each([
+    '/var/mobile/X/Documents/SQLite/documente.db',
+    '../Library/Preferences/x.plist',
+    'documents/../../x',
+    'documents/..',
+    'SQLite/documente.db',
+    'sqlite/documente.db-wal',
+    'models/m.gguf',
+    '/etc/passwd',
+    'file:///data/user/0/alt/x.jpg',
+    'documents/%2e%2e/%2e%2e/x',
+    'documents\\..\\x',
+    'documents//x',
+    '.ascuns/x',
+    '',
+    null,
+    42,
+  ])('refuză %p', p => expect(safeImportPath(p)).toBeNull());
 });

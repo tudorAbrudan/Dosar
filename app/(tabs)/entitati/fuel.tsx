@@ -1,9 +1,8 @@
 import { useCallback, useState } from 'react';
 import { StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { showActionMenu } from '@/components/ui/ActionMenu';
 import { useLocalSearchParams, useFocusEffect, useRouter } from 'expo-router';
 import { useTheme } from '@react-navigation/native';
-import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
 import { Text, View } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
 import { primary, light, dark, statusColors } from '@/theme/colors';
@@ -30,6 +29,7 @@ import { getScanAiAccess } from '@/services/aiGuard';
 import { scanDocumentPages } from '@/services/documentScanner';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { FuelRecord, FuelStats } from '@/services/fuel';
+import { ensurePhotoLibraryAccess, pickDocument, pickImages } from '@/services/pickers';
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -297,12 +297,11 @@ export default function FuelScreen() {
   }
 
   async function handleScanFromGallery() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
+    if (!(await ensurePhotoLibraryAccess())) {
       Alert.alert('Permisiune refuzată', 'Aplicația nu are acces la galeria foto.');
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const result = await pickImages({
       mediaTypes: ['images'],
       allowsEditing: false,
       quality: 0.9,
@@ -317,7 +316,7 @@ export default function FuelScreen() {
 
   async function handleScanFromPdf() {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
+      const result = await pickDocument({
         type: 'application/pdf',
         copyToCacheDirectory: true,
       });
@@ -332,7 +331,7 @@ export default function FuelScreen() {
 
   async function handleScanFromFiles() {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
+      const result = await pickDocument({
         type: 'image/*',
         copyToCacheDirectory: true,
       });
@@ -357,7 +356,7 @@ export default function FuelScreen() {
   }
 
   function handleScanReceipt() {
-    Alert.alert('Scanează bon', 'Alege sursa', [
+    showActionMenu('Scanează bon', 'Alege sursa', [
       { text: 'Scaner', onPress: handleScanFromCamera },
       { text: 'Galerie', onPress: handleScanFromGallery },
       { text: 'Din Fișiere', onPress: handleScanFromFiles },

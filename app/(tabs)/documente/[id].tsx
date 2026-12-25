@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, useCallback, type ReactNode } from 'react';
 import { StyleSheet, ScrollView, Alert, Pressable, Platform } from 'react-native';
+import { showActionMenu } from '@/components/ui/ActionMenu';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useLocalSearchParams, router, Stack, useFocusEffect } from 'expo-router';
@@ -7,8 +8,6 @@ import { navigateBackToSource } from '@/services/backNavigation';
 import { useTheme } from '@react-navigation/native';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
-import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Clipboard from 'expo-clipboard';
 import { Share } from 'react-native';
@@ -86,6 +85,7 @@ import { useDocumentReadOnly } from '@/hooks/useShareReadOnly';
 import { ReadOnlyShareBanner } from '@/components/ReadOnlyShareBanner';
 import { DOCUMENT_FIELDS, EXPIRY_FIELD_LABEL } from '@/types/documentFields';
 import type { FieldDef } from '@/types/documentFields';
+import { ensurePhotoLibraryAccess, pickDocument, pickImages, shareFile } from '@/services/pickers';
 
 // Minimal markdown subset for AI summary rendering.
 // Supports `**bold**` inline + `- ` bullet lines. Anything else = plain paragraph.
@@ -265,7 +265,7 @@ export default function DocumentDetailScreen() {
           });
         } else {
           // Multi-record — prompt user să aleagă.
-          Alert.alert(
+          showActionMenu(
             'Alege dosarul medical',
             `Documentul nu e legat la niciun dosar medical. Există ${records.length} dosare. Alege unul pentru a continua:`,
             [
@@ -647,17 +647,16 @@ export default function DocumentDetailScreen() {
 
   function handleAddPage() {
     if (blockIfReadOnly()) return;
-    Alert.alert('Adaugă atașament', '', [
+    showActionMenu('Adaugă atașament', '', [
       { text: 'Scanează document', onPress: scanAndAddPages },
       {
         text: 'Galerie',
         onPress: async () => {
-          const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (status !== 'granted') {
+          if (!(await ensurePhotoLibraryAccess())) {
             Alert.alert('Permisiune', 'Este nevoie de acces la galerie.');
             return;
           }
-          const result = await ImagePicker.launchImageLibraryAsync({
+          const result = await pickImages({
             mediaTypes: ['images'],
             quality: 1,
           });
@@ -668,7 +667,7 @@ export default function DocumentDetailScreen() {
         text: 'Din Fișiere',
         onPress: async () => {
           try {
-            const result = await DocumentPicker.getDocumentAsync({
+            const result = await pickDocument({
               type: 'image/*',
               copyToCacheDirectory: true,
             });
@@ -684,7 +683,7 @@ export default function DocumentDetailScreen() {
         text: 'Adaugă PDF',
         onPress: async () => {
           try {
-            const result = await DocumentPicker.getDocumentAsync({
+            const result = await pickDocument({
               type: 'application/pdf',
               copyToCacheDirectory: true,
             });
@@ -911,7 +910,7 @@ export default function DocumentDetailScreen() {
     try {
       const available = await Sharing.isAvailableAsync();
       if (available) {
-        await Sharing.shareAsync(fileUri, {
+        await shareFile(fileUri, {
           mimeType: 'image/jpeg',
           dialogTitle: `Distribuie: ${getDocumentLabel(doc!, customTypes)}`,
         });
@@ -939,7 +938,7 @@ export default function DocumentDetailScreen() {
       return;
     }
     // Mai multe pagini — alege care să o distribui
-    Alert.alert('Distribuie imagine', 'Alege pagina:', [
+    showActionMenu('Distribuie imagine', 'Alege pagina:', [
       ...allPages.map((_, idx) => ({
         text: `Pagina ${idx + 1}`,
         onPress: () => shareImageAtIndex(idx),
@@ -983,7 +982,7 @@ export default function DocumentDetailScreen() {
 
       const available = await Sharing.isAvailableAsync();
       if (available)
-        await Sharing.shareAsync(namedUri, {
+        await shareFile(namedUri, {
           mimeType: 'application/pdf',
           dialogTitle: 'Exportă ca PDF',
           UTI: 'com.adobe.pdf',

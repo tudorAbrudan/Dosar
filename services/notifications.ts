@@ -39,6 +39,8 @@ async function ensureChannel() {
 export async function requestNotificationPermission(): Promise<boolean> {
   const { status: existing } = await Notifications.getPermissionsAsync();
   if (existing === 'granted') return true;
+  // Android 13+: întrebarea de sistem nu apare cât timp nu există niciun canal.
+  await ensureChannel();
   const { status } = await Notifications.requestPermissionsAsync();
   return status === 'granted';
 }

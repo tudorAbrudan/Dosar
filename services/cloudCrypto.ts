@@ -23,6 +23,7 @@ import * as SecureStore from 'expo-secure-store';
 import { gcm } from '@noble/ciphers/aes.js';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToUtf8, utf8ToBytes } from './utf8';
 import type { CloudEncryptionParams } from '@/types';
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -78,67 +79,6 @@ export function generateSalt(): Uint8Array {
 
 function generateIV(): Uint8Array {
   return Crypto.getRandomBytes(IV_LEN);
-}
-
-function utf8ToBytes(s: string): Uint8Array {
-  if (typeof TextEncoder !== 'undefined') {
-    return new TextEncoder().encode(s);
-  }
-  // Fallback (RN < hermes-with-textencoder) — UTF-8 manual.
-  const out: number[] = [];
-  for (let i = 0; i < s.length; i++) {
-    let c = s.charCodeAt(i);
-    if (c < 0x80) {
-      out.push(c);
-    } else if (c < 0x800) {
-      out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
-    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-      const c2 = s.charCodeAt(i + 1);
-      if (c2 >= 0xdc00 && c2 <= 0xdfff) {
-        c = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
-        out.push(
-          0xf0 | (c >> 18),
-          0x80 | ((c >> 12) & 0x3f),
-          0x80 | ((c >> 6) & 0x3f),
-          0x80 | (c & 0x3f)
-        );
-        i++;
-        continue;
-      }
-      out.push(0xef, 0xbf, 0xbd);
-    } else {
-      out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-    }
-  }
-  return new Uint8Array(out);
-}
-
-function bytesToUtf8(bytes: Uint8Array): string {
-  if (typeof TextDecoder !== 'undefined') {
-    return new TextDecoder('utf-8').decode(bytes);
-  }
-  let s = '';
-  for (let i = 0; i < bytes.length; ) {
-    const b1 = bytes[i++];
-    if (b1 < 0x80) {
-      s += String.fromCharCode(b1);
-    } else if ((b1 & 0xe0) === 0xc0) {
-      const b2 = bytes[i++];
-      s += String.fromCharCode(((b1 & 0x1f) << 6) | (b2 & 0x3f));
-    } else if ((b1 & 0xf0) === 0xe0) {
-      const b2 = bytes[i++];
-      const b3 = bytes[i++];
-      s += String.fromCharCode(((b1 & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f));
-    } else {
-      const b2 = bytes[i++];
-      const b3 = bytes[i++];
-      const b4 = bytes[i++];
-      const cp = ((b1 & 0x07) << 18) | ((b2 & 0x3f) << 12) | ((b3 & 0x3f) << 6) | (b4 & 0x3f);
-      const off = cp - 0x10000;
-      s += String.fromCharCode(0xd800 + (off >> 10), 0xdc00 + (off & 0x3ff));
-    }
-  }
-  return s;
 }
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -198,16 +138,43 @@ export function base64ToBytes(b64: string): Uint8Array {
 // ── KDF + AES-GCM ─────────────────────────────────────────────────────────────
 
 /**
- * Derivă o cheie AES-256 din parolă + salt cu PBKDF2-HMAC-SHA256, 100k iterații.
+ * Derivă o cheie AES-256 din parolă + salt cu PBKDF2-HMAC-SHA256. `iterations` se schimbă doar
+ * pentru coduri generate, care nu pot fi ghicite; o parolă aleasă de om le vrea pe toate.
  * Operația e CPU-intensivă (>100ms pe device); apelează doar la setup/unlock.
  *
  * @throws când `@noble/hashes` aruncă (ar fi un bug, nu o eroare așteptată).
  */
-export async function deriveKey(password: string, salt: Uint8Array): Promise<Uint8Array> {
+export async function deriveKey(
+  password: string,
+  salt: Uint8Array,
+  iterations: number = PBKDF2_ITERATIONS
+): Promise<Uint8Array> {
   return await pbkdf2Async(sha256, utf8ToBytes(password), salt, {
-    c: PBKDF2_ITERATIONS,
+    c: iterations,
     dkLen: KEY_LEN,
   });
+}
+
+/** Encriptează octeți: rezultatul e `iv || cipher_with_tag`. */
+export function encryptBytes(plain: Uint8Array, key: Uint8Array): Uint8Array {
+  const iv = generateIV();
+  const cipher = gcm(key, iv).encrypt(plain);
+  const out = new Uint8Array(iv.length + cipher.length);
+  out.set(iv, 0);
+  out.set(cipher, iv.length);
+  return out;
+}
+
+/**
+ * Inversul `encryptBytes`.
+ *
+ * @throws când datele sunt prea scurte sau tag-ul GCM nu se verifică (cheie greșită).
+ */
+export function decryptBytes(data: Uint8Array, key: Uint8Array): Uint8Array {
+  if (data.length <= IV_LEN) {
+    throw new Error('Date criptate invalide');
+  }
+  return gcm(key, data.subarray(0, IV_LEN)).decrypt(data.subarray(IV_LEN));
 }
 
 /**
@@ -217,12 +184,7 @@ export async function deriveKey(password: string, salt: Uint8Array): Promise<Uin
  * @throws dacă `@noble/ciphers` eșuează (key length greșit etc.).
  */
 export async function encryptString(plaintext: string, key: Uint8Array): Promise<string> {
-  const iv = generateIV();
-  const cipher = gcm(key, iv).encrypt(utf8ToBytes(plaintext));
-  const out = new Uint8Array(iv.length + cipher.length);
-  out.set(iv, 0);
-  out.set(cipher, iv.length);
-  return bytesToBase64(out);
+  return bytesToBase64(encryptBytes(utf8ToBytes(plaintext), key));
 }
 
 /**
@@ -233,14 +195,7 @@ export async function encryptString(plaintext: string, key: Uint8Array): Promise
  * @throws când IV-ul lipsește, ciphertext-ul e prea scurt sau tag-ul GCM nu se verifică.
  */
 export async function decryptString(b64Cipher: string, key: Uint8Array): Promise<string> {
-  const buf = base64ToBytes(b64Cipher);
-  if (buf.length <= IV_LEN) {
-    throw new Error('Date criptate invalide');
-  }
-  const iv = buf.subarray(0, IV_LEN);
-  const cipher = buf.subarray(IV_LEN);
-  const plain = gcm(key, iv).decrypt(cipher);
-  return bytesToUtf8(plain);
+  return bytesToUtf8(decryptBytes(base64ToBytes(b64Cipher), key));
 }
 
 /**
@@ -250,12 +205,7 @@ export async function decryptString(b64Cipher: string, key: Uint8Array): Promise
  * @throws când base64-ul e invalid sau encriptarea eșuează.
  */
 export async function encryptBase64(b64Plain: string, key: Uint8Array): Promise<string> {
-  const iv = generateIV();
-  const cipher = gcm(key, iv).encrypt(base64ToBytes(b64Plain));
-  const out = new Uint8Array(iv.length + cipher.length);
-  out.set(iv, 0);
-  out.set(cipher, iv.length);
-  return bytesToBase64(out);
+  return bytesToBase64(encryptBytes(base64ToBytes(b64Plain), key));
 }
 
 /**
@@ -265,14 +215,7 @@ export async function encryptBase64(b64Plain: string, key: Uint8Array): Promise<
  * @throws când datele sunt prea scurte, base64-ul invalid sau tag-ul nu se verifică.
  */
 export async function decryptToBase64(b64Cipher: string, key: Uint8Array): Promise<string> {
-  const buf = base64ToBytes(b64Cipher);
-  if (buf.length <= IV_LEN) {
-    throw new Error('Date criptate invalide');
-  }
-  const iv = buf.subarray(0, IV_LEN);
-  const cipher = buf.subarray(IV_LEN);
-  const plain = gcm(key, iv).decrypt(cipher);
-  return bytesToBase64(plain);
+  return bytesToBase64(decryptBytes(base64ToBytes(b64Cipher), key));
 }
 
 // ── Setup / Unlock / Clear ────────────────────────────────────────────────────
@@ -291,11 +234,20 @@ export async function setupPassword(password: string): Promise<Uint8Array> {
   if (!password || password.length < 6) {
     throw new Error('Parola trebuie să aibă cel puțin 6 caractere');
   }
-  const salt = generateSalt();
-  const key = await deriveKey(password, salt);
-  const verifyCipher = await encryptString(VERIFY_PAYLOAD, key);
-  await adoptEncryptionParams({ salt: bytesToBase64(salt), verify: verifyCipher });
+  const { key, params } = await createEncryption(password);
+  await adoptEncryptionParams(params);
   return key;
+}
+
+/** Cheie și parametri noi pentru o parolă, fără să persiste nimic pe telefon. */
+export async function createEncryption(
+  password: string,
+  iterations?: number
+): Promise<{ key: Uint8Array; params: CloudEncryptionParams }> {
+  const salt = generateSalt();
+  const key = await deriveKey(password, salt, iterations);
+  const verify = await encryptString(VERIFY_PAYLOAD, key);
+  return { key, params: { salt: bytesToBase64(salt), verify } };
 }
 
 /** Parametrii de criptare persistați pe acest telefon, sau null dacă nu există setup. */
@@ -325,9 +277,10 @@ export async function adoptEncryptionParams(params: CloudEncryptionParams): Prom
  */
 export async function unlockWithParams(
   password: string,
-  params: CloudEncryptionParams
+  params: CloudEncryptionParams,
+  iterations?: number
 ): Promise<Uint8Array> {
-  const key = await deriveKey(password, base64ToBytes(params.salt));
+  const key = await deriveKey(password, base64ToBytes(params.salt), iterations);
   let plain: string;
   try {
     plain = await decryptString(params.verify, key);

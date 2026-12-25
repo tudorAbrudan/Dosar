@@ -25,6 +25,9 @@
  * `UIApplicationSceneManifest` (Info.plist/app.json) e deja durabil prin
  * `app.json` → infoPlist (se propagă automat la fiecare prebuild, fără script).
  *
+ * Tot SceneDelegate trimite mai departe linkurile (`acte:///documente/<id>` din calendar):
+ * fără `scene(_:openURLContexts:)` au fost pierdute tăcut între iulie și decembrie 2026.
+ *
  * NU editat direct în ios/ — toate trei fișierele sunt regenerate la fiecare
  * `expo prebuild` (CNG). Acest script rulează DUPĂ prebuild (vezi
  * package.json → "prebuild"), la fel ca patch-share-extension-swift.js.
@@ -45,7 +48,7 @@ internal import ExpoCloudKitShare
 import UIKit
 
 /**
- * Adăugat exclusiv pentru acceptarea CKShare (vezi scripts/patch-cloudkit-scene-delegate.js).
+ * Adăugat pentru acceptarea CKShare (vezi scripts/patch-cloudkit-scene-delegate.js).
  * Pe iOS modern, \`UIApplicationDelegate.application(_:userDidAcceptCloudKitShareWith:)\`
  * NU mai e apelat — acceptarea trece prin scene delegate (confirmat pe device
  * 2026-07-29 via syslog: "Received action(s) in scene-create/scene-update").
@@ -71,12 +74,30 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let window = UIWindow(windowScene: windowScene)
     self.window = window
     appDelegate.window = window
-    factory.startReactNative(withModuleName: "main", in: window, launchOptions: nil)
+    // Lansare la rece dintr-un link (acte:///documente/<id> din calendar, extensia de share).
+    let url = connectionOptions.urlContexts.first?.url
+    factory.startReactNative(
+      withModuleName: "main", in: window,
+      launchOptions: url.map { [UIApplication.LaunchOptionsKey.url: $0] })
+    openURLs(connectionOptions.urlContexts)
 
     // Lansare la rece prin link CKShare (app-ul nu rula încă).
     if let metadata = connectionOptions.cloudKitShareMetadata {
       ExpoCloudKitShareAppDelegate().application(
         UIApplication.shared, userDidAcceptCloudKitShareWith: metadata)
+    }
+  }
+
+  // Cu un scene delegate, UIKit NU mai apelează \`application(_:open:options:)\`: linkurile
+  // vin aici și trebuie date mai departe, altfel JS-ul nu le primește deloc.
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+    openURLs(URLContexts)
+  }
+
+  private func openURLs(_ contexts: Set<UIOpenURLContext>) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    for context in contexts {
+      _ = appDelegate.application(UIApplication.shared, open: context.url, options: [:])
     }
   }
 

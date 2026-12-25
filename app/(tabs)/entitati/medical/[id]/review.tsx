@@ -9,7 +9,6 @@ import {
   TextInput,
   Modal,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -199,7 +198,7 @@ function EditObservationSheet({ observation, onClose, onSaved }: EditSheetProps)
       onRequestClose={saving ? () => {} : onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         style={[styles.modalContainer, { backgroundColor: palette.background }]}
       >
         <SheetHeader title="Corectează" onCancel={onClose} onSave={handleSave} saving={saving} />

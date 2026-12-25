@@ -24,7 +24,7 @@ paths:
 - Custom hooks → `hooks/`.
 - Tipuri → `types/index.ts`.
 - Design system → `theme/` și `constants/Theme.ts`.
-- Module native Swift → `modules/`; patch-uri native care nu trec prin `app.json` → `scripts/patch-*.js` idempotent, legat de `npm run prebuild`.
+- Module native → `modules/`, mereu `ios/` (Swift) și `android/` (Kotlin) cu aceleași funcții; patch-uri native care nu trec prin `app.json` → `scripts/patch-*.js` idempotent, legat de `npm run prebuild`.
 
 ## Naming
 - Fișiere: `camelCase.ts` / `PascalCase.tsx` pentru componente.

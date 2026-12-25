@@ -7,7 +7,6 @@ import { light, dark, primary, primaryTint, onPrimary, statusColors } from '@/th
 import { useMedicalChat, useMedicalChatThreads } from '@/hooks/useMedicalChat';
 import { MedicalChatBubble } from '@/components/medical/MedicalChatBubble';
 import { MedicalConsentModal } from '@/components/medical/MedicalConsentModal';
-import { useMedicalLock } from '@/hooks/useMedicalLock';
 import { isMedicalAiConsentValid, setAiConsent } from '@/services/medicalRecord';
 import { getAiMedicalAllowed } from '@/services/settings';
 import { useAiStatus } from '@/hooks/useAiStatus';
@@ -31,7 +30,6 @@ export function ChatTab({ record }: Props) {
   const scheme = useColorScheme();
   const palette = scheme === 'dark' ? dark : light;
   const router = useRouter();
-  const lock = useMedicalLock();
   const [showConsent, setShowConsent] = useState(false);
 
   const {
@@ -139,24 +137,6 @@ export function ChatTab({ record }: Props) {
           }}
           onReject={() => setShowConsent(false)}
         />
-      </View>
-    );
-  }
-
-  if (lock.locked) {
-    return (
-      <View style={styles.center}>
-        <Ionicons name="finger-print-outline" size={48} color={palette.textSecondary} />
-        <Text style={[styles.centerTitle, { color: palette.text }]}>Deblochează</Text>
-        <Text style={[styles.centerHint, { color: palette.textSecondary }]}>
-          Acesta este conținut sensibil — confirmă identitatea pentru a continua.
-        </Text>
-        <Pressable
-          style={[styles.unlockBtn, { backgroundColor: primary }]}
-          onPress={() => lock.unlockWithBiometric()}
-        >
-          <Text style={[styles.unlockBtnText, { color: onPrimary }]}>Deblochează cu biometric</Text>
-        </Pressable>
       </View>
     );
   }

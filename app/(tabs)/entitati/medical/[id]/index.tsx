@@ -237,10 +237,13 @@ export default function MedicalRecordDetail() {
     ]);
   }, [record, stats, router]);
 
-  // App Lock guard: afișat dacă lockEnabled e activ și ecranul e blocat
-  if (lock.lockEnabled && lock.locked) {
+  if (lock.loading) {
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
+  }
+  if (lock.locked) {
     return (
       <AppLockScreen
+        title="Dosarul medical e blocat"
         biometricAvailable={lock.biometricAvailable}
         onUnlockBiometric={lock.unlockWithBiometric}
         onUnlockPin={lock.unlockWithPin}

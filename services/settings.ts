@@ -115,6 +115,7 @@ export async function getAppLockEnabled(): Promise<boolean> {
 export async function setAppLockEnabled(enabled: boolean): Promise<void> {
   if (Platform.OS === 'web') return;
   await SecureStore.setItemAsync(KEY_APP_LOCK_ENABLED, enabled ? 'true' : 'false');
+  emit('settings:changed');
 }
 
 export async function getAppLockPin(): Promise<string | null> {

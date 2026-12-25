@@ -2,7 +2,7 @@
 /**
  * share-privacy-audit.js
  *
- * Păzește granița de privacy a partajării entităților între conturi (CloudKit).
+ * Păzește granița de privacy a partajării entităților între conturi (CloudKit și pachetul ZIP).
  * Un leak aici = date medicale / CVV / PIN ajung pe alt cont iCloud = eșec
  * catastrofal (GDPR). Vezi `docs/superpowers/specs/2026-07-22-cloudkit-entity-sharing.md`
  * și `services/sharing.ts`.
@@ -31,7 +31,13 @@ const SHARING_SERVICE = 'services/sharing.ts';
 const NATIVE_MODULE_DIR = 'modules/expo-cloudkit-share/src';
 
 const CLOUD_SHARE_SERVICE = 'services/cloudShare.ts';
-const EXTRA_SHARE_FILES = [CLOUD_SHARE_SERVICE, 'services/cloudShareMapping.ts'];
+const EXTRA_SHARE_FILES = [
+  CLOUD_SHARE_SERVICE,
+  'services/cloudShareMapping.ts',
+  // Pachetul trimis ca fișier (iOS ↔ Android) are aceeași graniță ca partajarea live.
+  'services/entityPackage.ts',
+  'services/entityPackageFormat.ts',
+];
 
 function collectTargets() {
   const targets = [];

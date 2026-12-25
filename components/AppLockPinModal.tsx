@@ -5,6 +5,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
 import { primary } from '@/theme/colors';
 import { radius } from '@/theme/layout';
+import { BIOMETRIC_NAME } from '@/constants/platformFeatures';
 import * as settings from '@/services/settings';
 
 interface AppLockPinModalProps {
@@ -54,7 +55,7 @@ export default function AppLockPinModal({
       if (showSuccessAlert) {
         Alert.alert(
           'Activ',
-          'Aplicația va fi blocată la ieșire sau la redeschidere. Poți folosi Face ID / Touch ID sau PIN.'
+          `Aplicația va fi blocată la ieșire sau la redeschidere. Poți folosi ${BIOMETRIC_NAME} sau PIN-ul.`
         );
       }
       onDismiss();

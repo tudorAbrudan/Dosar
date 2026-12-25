@@ -12,6 +12,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { processDocumentImage } from './imageProcessing';
+import type { KnownFileExtension } from './fileType';
 import type { DocumentType } from '@/types';
 
 const DOCUMENTS_DIR = `${FileSystem.documentDirectory}documents`;
@@ -28,7 +29,7 @@ let fileSeq = 0;
  * rânduri din `document_pages` pointează la același fișier (permis, 2026-05: ștergi/rotești
  * una, se întâmplă și la cealaltă). Contorul + sufixul aleator elimină coliziunea.
  */
-export function uniqueDocFilename(ext: 'jpg' | 'pdf'): string {
+export function uniqueDocFilename(ext: KnownFileExtension): string {
   fileSeq = (fileSeq + 1) % 1000;
   const rand = Math.random().toString(36).slice(2, 6);
   return `doc_${Date.now()}_${fileSeq}${rand}.${ext}`;

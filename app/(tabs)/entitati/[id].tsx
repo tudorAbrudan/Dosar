@@ -8,7 +8,7 @@ import {
   Text as RNText,
   FlatList,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
+import { isShareableEntityType } from '@/services/shareZones';
 import * as FileSystem from 'expo-file-system/legacy';
 import { router, useLocalSearchParams, useFocusEffect, Stack } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -51,6 +51,7 @@ import {
 } from '@/components/VehicleMaintenanceSection';
 import { PropertyProvidersSection } from '@/components/PropertyProvidersSection';
 import { useVehicleStatus } from '@/hooks/useVehicleStatus';
+import { ensurePhotoLibraryAccess, pickImages } from '@/services/pickers';
 
 // check-hardcoded-entities-disable-next-cluster
 const ENTITY_KIND_TO_TYPE: Record<
@@ -340,12 +341,11 @@ export default function EntityDetailScreen() {
   };
 
   async function handlePickPhoto() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
+    if (!(await ensurePhotoLibraryAccess())) {
       Alert.alert('Permisiune refuzată', 'Aplicația nu are acces la galerie.');
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const result = await pickImages({
       mediaTypes: ['images'],
       allowsEditing: true,
       quality: 0.7,
@@ -496,13 +496,35 @@ export default function EntityDetailScreen() {
             </Pressable>
           ),
           headerRight: () => (
-            <Pressable onPress={openEditModal} hitSlop={12} style={{ paddingLeft: 8 }}>
-              <Ionicons
-                name="create-outline"
-                size={24}
-                color={isReadOnly ? C.textSecondary : primary}
-              />
-            </Pressable>
+            <RNView style={styles.headerActions}>
+              {isShareableEntityType(ENTITY_KIND_TO_TYPE[entityKind]) && (
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: '/trimite-pachet',
+                      params: { entityType: ENTITY_KIND_TO_TYPE[entityKind], entityId: id },
+                    })
+                  }
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel="Trimite ca fișier"
+                >
+                  <Ionicons name="share-outline" size={24} color={primary} />
+                </Pressable>
+              )}
+              <Pressable
+                onPress={openEditModal}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel="Editează"
+              >
+                <Ionicons
+                  name="create-outline"
+                  size={24}
+                  color={isReadOnly ? C.textSecondary : primary}
+                />
+              </Pressable>
+            </RNView>
           ),
         }}
       />
@@ -803,6 +825,7 @@ export default function EntityDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 24, paddingLeft: 8 },
   container: { flex: 1 },
 
   // Scroll

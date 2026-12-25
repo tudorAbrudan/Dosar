@@ -76,6 +76,19 @@ const ENTRIES = {
     settings: { required: true, keywords: ['setări'] },
     shareIntentIngest: { required: true, keywords: ['Share', 'altă aplicație'] },
     sharing: { required: false },
+    entityPackage: { required: true, keywords: ['Trimite ca fișier', 'orice telefon'] },
+    entityPackageImport: { required: true, keywords: ['Am primit un fișier'] },
+    entityPackageFormat: { required: false },
+    // Rândul unei entități primite (iCloud sau pachet) și fișierele din `shared/`.
+    receivedEntity: { required: false },
+    sharedFiles: { required: false },
+    // ZIP pe bucăți, tipul fișierelor după conținut, UTF-8 (module frunză).
+    zipStream: { required: false },
+    zipFile: { required: false },
+    fileType: { required: false },
+    utf8: { required: false },
+    // Selectoarele de sistem + marcajul „activitate externă" pentru blocarea aplicației.
+    pickers: { required: false },
     // Starea ștergerii „și la ei" + curățarea copiei la participant (orchestrat de cloudShare).
     shareDeletion: { required: false },
     // Închiderea partajărilor cu confirmări + ieșirea participantului (orchestrat de cloudShare).

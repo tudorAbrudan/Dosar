@@ -50,6 +50,30 @@ export function relPathForDoc(doc: DocLike, diskRelPath: string, m: EntityNameMa
   return `${ef}/${tf}/${filename}`;
 }
 
+/**
+ * Adaugă pozele vehiculelor în map. Două vehicule cu același nume aveau aceeași cale
+ * (`Vehicule/Dacia/photo.jpg`): una suprascria cealaltă, iar după restaurare ambele
+ * primeau aceeași poză. Numele repetat primește ID-ul vehiculului în numele fișierului.
+ */
+export function addVehiclePhotos(
+  fileMap: Record<string, string>,
+  vehicles: { id: string; name: string; photo_uri?: string }[]
+): void {
+  const count = new Map<string, number>();
+  for (const v of vehicles) {
+    const key = sanitizeFolderName(v.name).toLowerCase();
+    count.set(key, (count.get(key) ?? 0) + 1);
+  }
+  for (const v of vehicles) {
+    if (!v.photo_uri) continue;
+    const rel = toRelativePath(v.photo_uri);
+    if (!rel || fileMap[rel]) continue;
+    const folder = sanitizeFolderName(v.name);
+    const shared = (count.get(folder.toLowerCase()) ?? 0) > 1;
+    fileMap[rel] = `Vehicule/${folder}/${shared ? `photo_${v.id}` : 'photo'}.jpg`;
+  }
+}
+
 /** Map diskRelativePath → structuredRelativePath pentru documente + pagini. */
 export function buildEntityFileMap(
   allDocuments: DocLike[],

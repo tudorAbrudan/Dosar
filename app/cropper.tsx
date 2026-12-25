@@ -121,7 +121,13 @@ export default function CropperScreen() {
     if (!corners || !uri || busy) return;
     setBusy(true);
     try {
-      const result = await cropPerspective({ uri, corners, quality: 95 });
+      const result = await cropPerspective({
+        uri,
+        corners,
+        quality: 95,
+        imageWidth: imageSize?.w,
+        imageHeight: imageSize?.h,
+      });
       finish(result.uri);
     } catch (e) {
       setBusy(false);

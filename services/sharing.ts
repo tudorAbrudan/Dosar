@@ -49,6 +49,35 @@ export const ENTITY_SYNC_FIELDS: Record<ShareableEntityType, readonly string[]> 
   company: ['name', 'cui', 'reg_com'],
 };
 
+/** Coloane obligatorii în SQLite: nu se golesc niciodată printr-un share. */
+export const REQUIRED_ENTITY_FIELDS: ReadonlySet<string> = new Set(['name', 'species']);
+
+/**
+ * Câmpurile din whitelist care sunt goale local. Fără ele, o notă ștearsă sau o dată de
+ * expirare scoasă rămâneau pe server și la participant: push-ul trimite doar ce are
+ * valoare. Nativul le golește doar dacă există deja pe recordul de pe server, deci nu
+ * atinge schema blocată din Production.
+ */
+function clearedFields(
+  fields: Record<string, string>,
+  whitelist: readonly string[],
+  required: ReadonlySet<string>
+): string[] {
+  return whitelist.filter(f => !(f in fields) && !required.has(f));
+}
+
+export function clearedEntityFields(
+  entityType: EntityType,
+  fields: Record<string, string>
+): string[] {
+  if (!isShareableEntityType(entityType)) return [];
+  return clearedFields(
+    fields,
+    ENTITY_SYNC_FIELDS[entityType as ShareableEntityType],
+    REQUIRED_ENTITY_FIELDS
+  );
+}
+
 /**
  * Rând SQLite brut → câmpuri de share, filtrate prin whitelist. Pur, testabil
  * fără DB. String-urile nevide se păstrează ca atare; number/boolean devin
@@ -78,6 +107,7 @@ export function rowToShareFields(
  * NU e aici — fișierele merg ca CKAsset (vezi `files`), nu ca string.
  */
 const SHAREABLE_DOC_FIELDS = ['type', 'issue_date', 'expiry_date', 'note', 'created_at'] as const;
+const REQUIRED_DOC_FIELDS: ReadonlySet<string> = new Set(['type', 'created_at']);
 
 /**
  * O pagină secundară a unui document → CKRecord PROPRIU (`document_page`), nu un
@@ -98,6 +128,8 @@ export interface ShareableDocumentPage {
 export interface ShareableDocumentRecord {
   recordName: string; // = doc.id
   fields: Record<string, string>;
+  /** Câmpuri din whitelist goale local (vezi `clearedFields`). */
+  cleared: string[];
   /** Fișierul principal (CKAsset `file_main` pe recordul documentului). */
   mainFilePath?: string;
   pages: ShareableDocumentPage[];
@@ -143,6 +175,7 @@ export function toShareableDocument(
   return {
     recordName: doc.id,
     fields,
+    cleared: clearedFields(fields, [...SHAREABLE_DOC_FIELDS, 'metadata'], REQUIRED_DOC_FIELDS),
     mainFilePath: doc.file_path || undefined,
     pages: sharePages,
   };
@@ -162,6 +195,20 @@ export function assertNoSensitiveLeak(bundle: EntityShareBundle): void {
       throw new Error('Share leak: document medical în bundle');
     }
   }
+}
+
+/**
+ * Atașat la un dosar medical = medical, orice tip ar avea (`altul`, `custom`…), la fel ca
+ * în `getDocumentsForAI`. Fără asta, un act din dosar legat și de persoană pleca odată cu
+ * partajarea ei, deși ecranul spune că documentele medicale rămân doar la tine.
+ */
+export async function isAttachedToMedicalRecord(documentId: string): Promise<boolean> {
+  const row = await db.getFirstAsync<{ hit: number }>(
+    `SELECT 1 AS hit FROM document_entities
+     WHERE document_id = ? AND entity_type = 'medical_record' LIMIT 1`,
+    [documentId]
+  );
+  return !!row;
 }
 
 /**
@@ -195,6 +242,7 @@ export async function getShareBundle(
   const docs = await getDocumentsByEntity(kind, entityId);
   const documents: ShareableDocumentRecord[] = [];
   for (const doc of docs) {
+    if (await isAttachedToMedicalRecord(doc.id)) continue;
     const pages = await db.getAllAsync<PageRef>(
       'SELECT id, file_path, page_order FROM document_pages WHERE document_id = ? ORDER BY page_order ASC',
       [doc.id]

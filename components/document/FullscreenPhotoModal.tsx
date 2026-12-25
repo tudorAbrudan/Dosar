@@ -16,6 +16,7 @@ import {
   FlatList,
   Image,
   Modal,
+  Platform,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -26,6 +27,9 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import WebView from 'react-native-webview';
+
+import { zoomableImageHtml } from '@/components/document/zoomableHtml';
 
 export interface PhotoItem {
   uri: string;
@@ -125,29 +129,43 @@ export function FullscreenPhotoModal({ photos, initialIndex, onClose }: Fullscre
           onMomentumScrollEnd={handleMomentumScrollEnd}
           keyExtractor={(item, i) => `${i}_${item.uri}`}
           extraData={width}
-          renderItem={({ item, index }) => (
-            <ScrollView
-              ref={r => {
-                scrollRefs.current[index] = r;
-              }}
-              style={{ width, height }}
-              contentContainerStyle={styles.scrollContent}
-              maximumZoomScale={6}
-              minimumZoomScale={1}
-              showsHorizontalScrollIndicator={false}
-              showsVerticalScrollIndicator={false}
-              centerContent
-              bouncesZoom
-              scrollEventThrottle={16}
-              onScroll={e => {
-                if (index === currentIndex) {
-                  setZoomed(e.nativeEvent.zoomScale > 1.01);
-                }
-              }}
-            >
-              <Image source={{ uri: item.uri }} style={{ width, height }} resizeMode="contain" />
-            </ScrollView>
-          )}
+          renderItem={({ item, index }) =>
+            Platform.OS === 'android' ? (
+              // `maximumZoomScale` există doar pe iOS; WebView-ul are zoom cu două degete.
+              <WebView
+                source={{ html: zoomableImageHtml(item.uri, '#000'), baseUrl: 'file:///' }}
+                style={{ width, height }}
+                originWhitelist={['file://*', 'about:*']}
+                allowFileAccess
+                javaScriptEnabled={false}
+                setBuiltInZoomControls
+                setDisplayZoomControls={false}
+                nestedScrollEnabled
+              />
+            ) : (
+              <ScrollView
+                ref={r => {
+                  scrollRefs.current[index] = r;
+                }}
+                style={{ width, height }}
+                contentContainerStyle={styles.scrollContent}
+                maximumZoomScale={6}
+                minimumZoomScale={1}
+                showsHorizontalScrollIndicator={false}
+                showsVerticalScrollIndicator={false}
+                centerContent
+                bouncesZoom
+                scrollEventThrottle={16}
+                onScroll={e => {
+                  if (index === currentIndex) {
+                    setZoomed(e.nativeEvent.zoomScale > 1.01);
+                  }
+                }}
+              >
+                <Image source={{ uri: item.uri }} style={{ width, height }} resizeMode="contain" />
+              </ScrollView>
+            )
+          }
         />
         {photos.length > 1 && (
           <View pointerEvents="none" style={styles.counterWrap}>

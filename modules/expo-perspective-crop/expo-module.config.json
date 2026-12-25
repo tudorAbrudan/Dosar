@@ -1,7 +1,17 @@
 {
-  "platforms": ["ios"],
+  "platforms": [
+    "ios",
+    "android"
+  ],
   "ios": {
-    "modules": ["ExpoPerspectiveCropModule"],
+    "modules": [
+      "ExpoPerspectiveCropModule"
+    ],
     "podspecPath": "ExpoPerspectiveCrop.podspec"
+  },
+  "android": {
+    "modules": [
+      "expo.modules.perspectivecrop.PerspectiveCropModule"
+    ]
   }
 }

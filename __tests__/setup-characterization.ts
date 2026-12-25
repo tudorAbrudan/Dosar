@@ -46,6 +46,15 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 // Note: NO expo-sqlite mock here. Per-file jest.mock takes over.
 
+// API-ul cu `File` / `FileHandle` (services/zipFile.ts). Testele de ZIP îl înlocuiesc cu
+// `__tests__/helpers/memoryFs.ts`.
+jest.mock('expo-file-system', () => ({
+  File: class {
+    exists = false;
+    size = 0;
+  },
+}));
+
 jest.mock('expo-modules-core', () => ({
   requireNativeModule: jest.fn(() => ({})),
   requireOptionalNativeModule: jest.fn(() => null),
@@ -71,6 +80,15 @@ jest.mock('expo-crypto', () => ({
   getRandomBytesAsync: jest.fn().mockResolvedValue(new Uint8Array(16)),
 }));
 
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: jest.fn(() => Promise.resolve({ canceled: true, assets: null })),
+  requestMediaLibraryPermissionsAsync: jest.fn(() =>
+    Promise.resolve({ granted: true, status: 'granted' })
+  ),
+  getMediaLibraryPermissionsAsync: jest.fn(() =>
+    Promise.resolve({ granted: true, status: 'granted' })
+  ),
+}));
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn().mockResolvedValue(false),
   shareAsync: jest.fn().mockResolvedValue(undefined),

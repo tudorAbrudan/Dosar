@@ -3,14 +3,18 @@ import DocumentScanner, {
   ScanDocumentResponseStatus,
 } from 'react-native-document-scanner-plugin';
 
+import { withExternalActivity } from './pickers';
+
 const SCAN_QUALITY = 90 as const;
 
 export async function scanDocumentPages(): Promise<string[] | null> {
   try {
-    const result = await DocumentScanner.scanDocument({
-      croppedImageQuality: SCAN_QUALITY,
-      responseType: ResponseType.ImageFilePath,
-    });
+    const result = await withExternalActivity(() =>
+      DocumentScanner.scanDocument({
+        croppedImageQuality: SCAN_QUALITY,
+        responseType: ResponseType.ImageFilePath,
+      })
+    );
 
     if (result.status !== ScanDocumentResponseStatus.Success) {
       return null;

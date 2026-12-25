@@ -52,14 +52,7 @@ import type { AiProviderType } from '@/services/aiProvider';
 import { AI_CONSENT_KEY } from '@/services/aiProvider';
 import { clearAllPerTypeConsents, hasAnyPerTypeConsent } from '@/services/ocrConsent';
 import { scheduleExpirationReminders } from '@/services/notifications';
-import {
-  deleteAllUserData,
-  exportBackup,
-  importBackup,
-  estimateBackupSizeBytes,
-  EXPORT_SIZE_WARN_BYTES,
-} from '@/services/backup';
-import { formatBytes } from '@/services/cloudSync';
+import { deleteAllUserData, exportBackup, importBackup } from '@/services/backup';
 import { repairFilePaths } from '@/services/filePathRepair';
 import { checkForUpdateForced, openAppStore } from '@/services/updateCheck';
 import {
@@ -334,7 +327,7 @@ export default function SetariScreen() {
   };
 
   // ── Backup ───────────────────────────────────────────────────────────────────
-  const runExportBackup = async () => {
+  const handleExportBackup = async () => {
     setBackupExporting(true);
     try {
       await exportBackup();
@@ -343,31 +336,6 @@ export default function SetariScreen() {
     } finally {
       setBackupExporting(false);
     }
-  };
-
-  const handleExportBackup = async () => {
-    // Exportul manual construiește tot ZIP-ul în memorie (base64). Pe biblioteci mari
-    // vârful de RAM poate opri procesul; avertizăm și recomandăm backup-ul iCloud.
-    let estimated = 0;
-    try {
-      estimated = await estimateBackupSizeBytes();
-    } catch {
-      // Estimarea eșuată nu blochează exportul.
-    }
-    if (estimated > EXPORT_SIZE_WARN_BYTES) {
-      Alert.alert(
-        'Backup mare',
-        `Backup-ul are aproximativ ${formatBytes(estimated)}. Exportul manual încarcă toate ` +
-          'fișierele în memorie și pe biblioteci mari se poate opri neașteptat. Pentru biblioteci ' +
-          'mari îți recomandăm backup-ul în iCloud (Backup și restaurare → iCloud Backup). Continui exportul manual?',
-        [
-          { text: 'Anulează', style: 'cancel' },
-          { text: 'Continuă oricum', onPress: () => void runExportBackup() },
-        ]
-      );
-      return;
-    }
-    await runExportBackup();
   };
 
   const handleImportBackup = async () => {
@@ -1000,6 +968,11 @@ export default function SetariScreen() {
 
   // ── Onboarding ───────────────────────────────────────────────────────────────
   const handleCheckForUpdate = async () => {
+    // Pe Android magazinul spune singur dacă există o versiune nouă (vezi `checkForUpdate`).
+    if (Platform.OS === 'android') {
+      await openAppStore();
+      return;
+    }
     setCheckingUpdate(true);
     try {
       const info = await checkForUpdateForced();

@@ -3,23 +3,25 @@
  * bump-version.js
  *
  * Bump de versiune Dosar în TOATE locurile din care Xcode / App Store citesc versiunea:
- *   1. app.json                         — expo.version + expo.ios.buildNumber (sursa committed)
+ *   1. app.json                         — expo.version + expo.ios.buildNumber + expo.android.versionCode
  *   2. package.json                     — version
  *   3. ios/Dosar/Info.plist             — CFBundleShortVersionString + CFBundleVersion (LITERALE!)
  *   4. ios/Dosar.xcodeproj/project.pbxproj — MARKETING_VERSION + CURRENT_PROJECT_VERSION
  *      (×4: app + ShareExtension × Debug/Release; extension-ul ia versiunea de aici)
+ *   5. android/app/build.gradle         — versionName + versionCode
  *
  * Origine: 2026-07-27 — bump doar în app.json/pbxproj, archive-ul din Xcode arăta tot versiunea
  * veche (Info.plist ține valori literale) și app-ul + extension-ul ajungeau nesincronizate.
- * `ios/` e gitignored: dacă lipsește (CI, clone nou) se sar pașii 3–4 — `expo prebuild` îi
- * regenerează din app.json.
+ * iOS și Android au aceeași versiune și același număr de build, ca „ce versiune ai?" să
+ * aibă un singur răspuns. `ios/` și `android/` sunt gitignored: dacă lipsesc (CI, clone nou)
+ * se sar — `expo prebuild` le regenerează din app.json.
  *
  * Rulare:
  *   node scripts/bump-version.js patch|minor|major   # build number +1
  *   node scripts/bump-version.js 3.16.0              # versiune explicită, build +1
  *   node scripts/bump-version.js 3.16.0 --build 85   # build explicit
  *   node scripts/bump-version.js patch --dry-run     # doar afișează
- *   node scripts/bump-version.js --check             # exit 1 dacă cele 4 locuri nu coincid
+ *   node scripts/bump-version.js --check             # exit 1 dacă locurile de mai sus nu coincid
  */
 'use strict';
 
@@ -32,10 +34,13 @@ const FILES = {
   pkg: path.join(APP, 'package.json'),
   plist: path.join(APP, 'ios/Dosar/Info.plist'),
   pbxproj: path.join(APP, 'ios/Dosar.xcodeproj/project.pbxproj'),
+  gradle: path.join(APP, 'android/app/build.gradle'),
 };
 
 const PLIST_VERSION = /(<key>CFBundleShortVersionString<\/key>\s*<string>)([^<]+)(<\/string>)/;
 const PLIST_BUILD = /(<key>CFBundleVersion<\/key>\s*<string>)([^<]+)(<\/string>)/;
+const GRADLE_VERSION = /(\bversionName\s+")([^"]+)(")/;
+const GRADLE_BUILD = /(\bversionCode\s+)(\d+)()/;
 const PBX_VERSION = /(MARKETING_VERSION = )([^;]+)(;)/g;
 const PBX_BUILD = /(CURRENT_PROJECT_VERSION = )([^;]+)(;)/g;
 
@@ -44,6 +49,10 @@ function readState() {
   const pkg = JSON.parse(fs.readFileSync(FILES.pkg, 'utf8'));
   const state = {
     'app.json': { version: app.expo.version, build: String(app.expo.ios.buildNumber) },
+    'app.json (android)': {
+      version: app.expo.version,
+      build: String(app.expo.android.versionCode),
+    },
     'package.json': { version: pkg.version, build: null },
   };
   if (fs.existsSync(FILES.plist)) {
@@ -59,6 +68,13 @@ function readState() {
     const builds = [...new Set([...s.matchAll(PBX_BUILD)].map(m => m[2].trim()))];
     state['project.pbxproj'] = { version: versions.join(' | '), build: builds.join(' | ') };
   }
+  if (fs.existsSync(FILES.gradle)) {
+    const s = fs.readFileSync(FILES.gradle, 'utf8');
+    state['android/app/build.gradle'] = {
+      version: (s.match(GRADLE_VERSION) || [])[2],
+      build: (s.match(GRADLE_BUILD) || [])[2],
+    };
+  }
   return state;
 }
 
@@ -71,7 +87,7 @@ function check() {
   for (const [file, v] of Object.entries(state)) {
     const mark = bad.some(([f]) => f === file) ? '✗' : '✓';
     console.log(
-      `  ${mark} ${file.padEnd(22)} ${v.version}${v.build !== null ? ` (${v.build})` : ''}`
+      `  ${mark} ${file.padEnd(26)} ${v.version}${v.build !== null ? ` (${v.build})` : ''}`
     );
   }
   if (!fs.existsSync(FILES.plist))
@@ -108,6 +124,7 @@ function bump(arg, buildArg, dryRun) {
 
   app.expo.version = version;
   app.expo.ios.buildNumber = build;
+  app.expo.android.versionCode = Number(build);
   fs.writeFileSync(FILES.appJson, JSON.stringify(app, null, 2) + '\n');
 
   const pkgRaw = fs.readFileSync(FILES.pkg, 'utf8');
@@ -125,6 +142,13 @@ function bump(arg, buildArg, dryRun) {
     fs.writeFileSync(
       FILES.pbxproj,
       s.replace(PBX_VERSION, `$1${version}$3`).replace(PBX_BUILD, `$1${build}$3`)
+    );
+  }
+  if (fs.existsSync(FILES.gradle)) {
+    const s = fs.readFileSync(FILES.gradle, 'utf8');
+    fs.writeFileSync(
+      FILES.gradle,
+      s.replace(GRADLE_VERSION, `$1${version}$3`).replace(GRADLE_BUILD, `$1${build}$3`)
     );
   }
   return check();

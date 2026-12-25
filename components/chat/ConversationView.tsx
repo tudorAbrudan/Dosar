@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { showActionMenu } from '@/components/ui/ActionMenu';
 import { useRouter } from 'expo-router';
 
 import { light as lightColors } from '@/theme/colors';
@@ -140,7 +141,7 @@ export function ConversationView({
   }
 
   function handleMenuPress() {
-    Alert.alert(thread.name, 'Opțiuni conversație', [
+    showActionMenu(thread.name, 'Opțiuni conversație', [
       { text: 'Redenumește', onPress: onRename },
       { text: 'Șterge tot istoricul', onPress: onClear },
       { text: 'Șterge conversația', style: 'destructive', onPress: onDelete },

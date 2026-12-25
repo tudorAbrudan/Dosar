@@ -1,10 +1,10 @@
 # CLAUDE.md — Dosar (documente personale)
 
-Aplicație iOS (React Native + Expo, TypeScript) pentru documente personale: acte, vehicule (talon, RCA, ITP, vignetă), proprietăți, carduri (fără CVV), animale, firme, dosar medical, facturi.
+Aplicație iOS și Android (React Native + Expo, TypeScript) pentru documente personale: acte, vehicule (talon, RCA, ITP, vignetă), proprietăți, carduri (fără CVV), animale, firme, dosar medical, facturi.
 
-- **Apple-only.** Android nu se livrează — ignoră-l la decizii de arhitectură.
+- **iOS + Android, mereu la același nivel.** Un cod, o versiune, un număr de build. Diferențele permise: `constants/platformFeatures.ts` (iCloud). Modul nativ nou = Swift **și** Kotlin, cu aceleași funcții. Meniu cu >3 opțiuni → `showActionMenu`; galerie/fișiere/share → `services/pickers.ts`. Verificat de `platform-parity-audit`.
 - **Local-first:** SQLite (`expo-sqlite`) + fișiere pe device = sursa de adevăr. Fără cont/login propriu.
-- **Backup:** ZIP manual + iCloud Drive (`services/cloudSync.ts`). **Partajare household:** CloudKit (`CKShare` + `CKSyncEngine`, modul Swift `modules/expo-cloudkit-share`).
+- **Backup:** ZIP manual + iCloud Drive (`services/cloudSync.ts`). **Partajare:** live prin CloudKit între iPhone-uri (modul Swift `modules/expo-cloudkit-share`); pachet ZIP, opțional cu cod, între orice telefoane (`services/entityPackage*.ts`).
 - **AI:** model local GGUF (`llama.rn`, text-only) sau cloud prin `ai-proxy/` (singura componentă server; cheia Mistral stă acolo, nu în bundle).
 - **Repo PUBLIC** (`tudorAbrudan/Dosar`; `docs/` = site GitHub Pages). Plan și note interne stau intenționat în afara repo-ului: `../PLAN.md`, `../docs/` (DESIGN_SYSTEM, INTREBARI_SI_IDEE, specs/plans vechi).
 - **Pornește Claude din `app/`** (rădăcina git) — aici e config-ul versionat.
@@ -16,14 +16,15 @@ La începutul sesiunii: citește `.claude/lessons/INDEX.md` și deschide doar le
 ```bash
 npm start                         # expo start --clear (Metro)
 npm run ios                       # build + run pe iPhone-ul fizic
-npm run prebuild                  # regenerează ios/ (gitignored) + scripts/patch-*.js
+npm run android                   # build + run pe emulator / telefon Android (cere JAVA_HOME + ANDROID_HOME)
+npm run prebuild                  # regenerează ios/ și android/ (gitignored) + scripts/patch-*.js
 npm run audit                     # type-check + toate audit-urile + characterization + ast-grep
 npm test                          # jest
 npm run test:characterization     # db/backup/cloudSync lock-uite (~1s)
 npm run lint / lint:fix / format
 npm run setup-hooks               # activează scripts/hooks/pre-commit (o dată după clone)
 node scripts/update-site.js       # regenerează docs/*.html + README din types/appKnowledge/localModel
-node scripts/bump-version.js --check   # versiune sincronă app.json ↔ package.json ↔ ios/
+node scripts/bump-version.js --check   # versiune sincronă app.json ↔ package.json ↔ ios/ ↔ android/
 ```
 
 Niciodată `npx react-native start`.
@@ -37,7 +38,7 @@ hooks/          contract {loading, error, refresh}
 services/       db, backup, cloudSync, documents, entities, appKnowledge, aiProvider, …
 types/index.ts  sursa unică pentru EntityType / DocumentType
 theme/          design system (colors, docTypeIcons, docTypeColors)
-modules/        module native Swift (cloudkit-share, perspective-crop, pdf-renderer)
+modules/        module native Swift + Kotlin (perspective-crop, pdf-renderer; cloudkit-share doar iOS)
 scripts/        audit scripts + patch-uri prebuild + hooks/pre-commit
 ai-proxy/       proxy AI (Danube Rapids), teste proprii pe node --test
 __tests__/      unit + characterization (better-sqlite3 in-memory)
@@ -152,6 +153,7 @@ Când adaugi sau modifici funcționalități, actualizează **în ordine**:
 | Funcție majoră / flux nou în UI | `services/appKnowledge.ts` (+ `components/OnboardingWizard.tsx` dacă e relevantă la onboarding) |
 | Schemă SQLite | `services/db.ts` → `services/backup.ts` (`exportBackup` + `applyManifest`) → `services/cloudSync.ts` (`buildManifestPayload`) → `services/appKnowledge.ts` |
 | Model local nou/eliminat | `services/localModel.ts` (`LOCAL_MODEL_CATALOG`) → `node scripts/update-site.js` |
+| Funcție care diferă pe platforme | `constants/platformFeatures.ts` + textul din `services/appKnowledge.ts` |
 | URL App Store | constanta `APP_STORE_URL` din `scripts/update-site.js` → rulează scriptul |
 
 Sursa unică pentru chatbot: `services/appKnowledge.ts`. Site-ul `docs/` e regenerat de `scripts/update-site.js` (markeri `DOSAR:*`); SEO din `<head>` e manual.

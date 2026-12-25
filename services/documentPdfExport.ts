@@ -196,7 +196,7 @@ function buildHtmlShell(args: {
     ${metaFields.length > 0 ? `<div class="fields">${metaFields.join('')}</div>` : ''}
     ${note ? `<div class="note-box"><div class="note-label">Notă</div><div class="note-value">${escapeHtml(note)}</div></div>` : ''}
     <div class="meta-footer">
-      <span class="meta-footer-brand">Generat cu Dosar · tudorabrudan.github.io/Dosar · App Store: apps.apple.com/ro/app/dosar-documente-personale/id6760576986</span>
+      <span class="meta-footer-brand">Generat cu Dosar · tudorabrudan.github.io/Dosar</span>
       <span>Generat pe ${generatedDate}</span>
     </div>
   </div>

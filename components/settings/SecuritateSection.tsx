@@ -1,3 +1,4 @@
+import { BIOMETRIC_NAME } from '@/constants/platformFeatures';
 import { iconColors } from '@/theme/iconColors';
 import { SectionCard } from './SectionCard';
 import { InfoRow } from './InfoRow';
@@ -10,10 +11,7 @@ interface SecuritateSectionProps {
   onToggleMedicalLock: (value: boolean) => void;
 }
 
-const LOCK_HINT =
-  'Dacă ai Face ID configurat pe telefon, poți debloca aplicația cu el chiar dacă uiți PIN-ul. ' +
-  'Dacă ai uitat PIN-ul și nu ai Face ID, dezactivează blocarea din Setări iPhone → Parolă și ' +
-  'Face ID → resetează datele aplicației.';
+const LOCK_HINT = `Dacă ai configurat ${BIOMETRIC_NAME}, poți debloca aplicația și când uiți PIN-ul. PIN-ul nu poate fi recuperat: fără el și fără biometrie rămâne doar reinstalarea, apoi restaurarea unui backup.`;
 
 export function SecuritateSection({
   appLockEnabled,
@@ -29,7 +27,7 @@ export function SecuritateSection({
         iconBg={iconColors.pink.bg}
         iconColor={iconColors.pink.fg}
         label="Blocare aplicație"
-        sub="Face ID / Touch ID / PIN"
+        sub={`${BIOMETRIC_NAME} sau PIN`}
         switchValue={appLockEnabled}
         onSwitchChange={onToggle}
         scheme={scheme}

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { ShareIntentModule, getScheme, getShareExtensionKey } from 'expo-share-intent';
 
 /**
@@ -11,6 +12,8 @@ import { ShareIntentModule, getScheme, getShareExtensionKey } from 'expo-share-i
  * emite niciun eveniment. Imaginile sunt `media`, PDF-urile `file`.
  */
 export async function pullPendingShareIntent(): Promise<void> {
+  // Pe Android biblioteca livrează singură intentul; App Group există doar pe iOS.
+  if (Platform.OS !== 'ios') return;
   const base = `${getScheme()}://dataUrl=${getShareExtensionKey()}`;
   for (const type of ['media', 'file']) {
     try {
