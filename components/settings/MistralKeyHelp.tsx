@@ -15,7 +15,7 @@ export function MistralKeyHelp({ scheme }: { scheme: 'light' | 'dark' }) {
   const C = Colors[scheme];
   return (
     <View style={[styles.box, { borderColor: C.border, backgroundColor: C.card }]}>
-      <Text style={[styles.title, { color: C.text }]}>Ai cheia ta în 2 minute</Text>
+      <Text style={[styles.title, { color: C.text }]}>Cum iei cheia ta gratuită</Text>
       <Text style={[styles.text, { color: C.textSecondary }]}>
         1. Fă-ți cont gratuit la Mistral (cere un număr de telefon, nu card).{'\n'}
         2. Creează cheia și copiaz-o.{'\n'}
