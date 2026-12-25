@@ -111,6 +111,14 @@ describe('câmpurile golite', () => {
     seed.insertDocument('doc1', 'v1');
     seed.link('l1', 'doc1', 'vehicle', 'v1');
     seed.insertShare({ zoneName: ZONE, entityId: 'v1', role: 'owner' });
+    seed.run("UPDATE documents SET note = 'x', expiry_date = '2027-01-01' WHERE id = 'doc1'");
+    mockNative.pushRecords.mockResolvedValue({ succeeded: { doc1: 't1' }, failed: {} });
+    await cloudShare.pushLocalChange('documents', 'doc1', 'upsert');
+    // Prima trimitere: nu se știe ce era pe server, deci nu se golește nimic.
+    expect(mockNative.pushRecords.mock.calls[0][0].records[0].cleared).toBeUndefined();
+    mockNative.pushRecords.mockClear();
+
+    seed.run("UPDATE documents SET note = NULL, expiry_date = NULL WHERE id = 'doc1'");
     await cloudShare.pushLocalChange('documents', 'doc1', 'upsert');
     await cloudShare.pushLocalChange('vehicles', 'v1', 'upsert');
     const sent = mockNative.pushRecords.mock.calls.flatMap(
@@ -118,7 +126,7 @@ describe('câmpurile golite', () => {
     );
     const cleared = (name: string) =>
       sent.find((r: { recordName: string }) => r.recordName === name)?.cleared;
-    expect(cleared('doc1')).toEqual(['issue_date', 'expiry_date', 'note', 'metadata']);
+    expect(cleared('doc1')?.sort()).toEqual(['expiry_date', 'note']);
     expect(cleared('v1')).toEqual(['plate_number']); // fuel_type are DEFAULT 'diesel'
   });
 

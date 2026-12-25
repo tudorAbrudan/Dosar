@@ -18,6 +18,7 @@ import { getCloudBackupEnabled } from './settings';
 import { isImportInProgress, isRestoreInProgress } from './importState';
 import type { SharePushOp } from './sharing';
 import { deleteServiceProvidersForProperty } from './serviceProviders';
+import { deleteChunksByRecord } from './medicalFts';
 
 // Fallback sort pentru entități care nu au rând în entity_order (edge case:
 // migrarea nu a rulat sau entitatea a fost creată în afara căii standard).
@@ -270,7 +271,19 @@ async function cleanupEntityLinks(entityType: EntityType, entityId: string): Pro
   ]);
 }
 
+/** Șterge și dosarul medical al persoanei (FK): ecranul trebuie s-o spună înainte. */
 export async function deletePerson(id: string): Promise<void> {
+  // Observațiile, conversațiile și rezumatele dosarului pleacă prin FK; legăturile,
+  // ordinea și indexul de căutare (text medical) n-au FK.
+  const dossier = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM medical_record WHERE person_id = ?',
+    [id]
+  );
+  if (dossier) {
+    await cleanupEntityLinks('medical_record', dossier.id);
+    await removeOrder('medical_record', dossier.id);
+    await deleteChunksByRecord(dossier.id);
+  }
   await cleanupEntityLinks('person', id);
   await db.runAsync('DELETE FROM persons WHERE id = ?', [id]);
   await removeOrder('person', id);

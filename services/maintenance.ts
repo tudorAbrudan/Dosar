@@ -1,4 +1,6 @@
 import { db, generateId } from './db';
+import { daysUntilExpiry } from './expiry';
+import { parseLocalDay, toLocalIso } from './localDate';
 import type { VehicleMaintenanceTask, MaintenancePresetKey, MaintenanceTaskStatus } from '@/types';
 
 type Row = {
@@ -120,6 +122,7 @@ export async function createMaintenanceTask(
 
 export type UpdateMaintenanceInput = Partial<Omit<CreateMaintenanceInput, 'vehicle_id'>>;
 
+/** Schimbă doar câmpurile prezente în `patch`; unul prezent, dar gol, se șterge. */
 export async function updateMaintenanceTask(
   id: string,
   patch: UpdateMaintenanceInput
@@ -129,14 +132,16 @@ export async function updateMaintenanceTask(
     [id]
   );
   if (!existing) throw new Error('Task de mentenanță inexistent.');
+  const field = <K extends Exclude<keyof UpdateMaintenanceInput, 'name'>>(key: K) =>
+    (key in patch ? patch[key] : existing[key]) ?? null;
   const merged = {
-    name: patch.name?.trim() ?? existing.name,
-    preset_key: patch.preset_key ?? existing.preset_key ?? null,
-    trigger_km: patch.trigger_km ?? existing.trigger_km ?? null,
-    trigger_months: patch.trigger_months ?? existing.trigger_months ?? null,
-    last_done_km: patch.last_done_km ?? existing.last_done_km ?? null,
-    last_done_date: patch.last_done_date ?? existing.last_done_date ?? null,
-    note: patch.note?.trim() ?? existing.note ?? null,
+    name: patch.name?.trim() || existing.name,
+    preset_key: field('preset_key'),
+    trigger_km: field('trigger_km'),
+    trigger_months: field('trigger_months'),
+    last_done_km: field('last_done_km'),
+    last_done_date: field('last_done_date'),
+    note: field('note')?.trim() || null,
   };
   if (merged.trigger_km == null && merged.trigger_months == null) {
     throw new Error('Task-ul trebuie să aibă cel puțin un prag (km sau luni).');
@@ -195,8 +200,6 @@ export function computeTaskStatus(
   task: VehicleMaintenanceTask,
   currentKm: number | null
 ): MaintenanceTaskStatus {
-  const now = new Date();
-
   let kmRemaining: number | undefined;
   let daysRemaining: number | undefined;
 
@@ -207,11 +210,11 @@ export function computeTaskStatus(
   }
 
   if (task.trigger_months != null) {
-    const base = task.last_done_date ? new Date(task.last_done_date) : new Date(task.createdAt);
-    const nextDate = new Date(base);
+    const nextDate = task.last_done_date
+      ? parseLocalDay(task.last_done_date)
+      : new Date(task.createdAt);
     nextDate.setMonth(nextDate.getMonth() + task.trigger_months);
-    const ms = nextDate.getTime() - now.getTime();
-    daysRemaining = Math.ceil(ms / (1000 * 60 * 60 * 24));
+    daysRemaining = daysUntilExpiry(toLocalIso(nextDate));
   }
 
   // Determină statusul pe baza celui mai strâns prag

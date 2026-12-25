@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
 import { greys } from '@/theme/iconColors';
+import { todayIso } from '@/services/localDate';
 
 interface DatePickerFieldProps {
   label: string;
@@ -18,15 +19,6 @@ function valueToDisplay(value: string): string {
   const [y, m, d] = value.split('-');
   if (!y || !m || !d) return '';
   return `${d}.${m}.${y}`;
-}
-
-/** Returnează data curentă locală în format YYYY-MM-DD */
-function todayIso(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
 }
 
 /** Auto-formatează input numeric → ZZ.LL.AAAA, returnează YYYY-MM-DD sau '' */

@@ -1033,6 +1033,8 @@ export interface CloudManifestMeta {
   /** Opționale: lipsesc din meta scrise de versiuni vechi (guard-ul de scădere le ignoră). */
   personCount?: number;
   medicalRecordCount?: number;
+  /** Toate entitățile, fără dosarele medicale. */
+  entityCount?: number;
   /**
    * Prezent când `encrypted`: permite deblocarea pe un telefon fără setup local
    * (telefon nou, reinstalare). Lipsește din meta scrise de versiunile mai vechi.

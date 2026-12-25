@@ -91,6 +91,7 @@ Pași:
    - Firme: by `cui` (primar) sau `name` (fallback)
    - CustomTypes: by `name`
    - Documente: `type + issue_date + expiry_date` e doar primul filtru; același document = același hash de fișier, sau (fără hash) aceleași entități și aceeași notă (`isSameDocument`)
+   - Dosarul medical existent (același ID sau aceeași persoană) primește doar câmpurile goale; acordul AI, observațiile, conversațiile și reminderele de pe telefon nu se ating
 4. ID-ul original se păstrează când e liber (nu există în tabel și nu e cunoscut de registrul de partajare); altfel ID nou + remap FK prin hărțile old→new
 5. Import documentPages cu `document_id` remapat
 
@@ -105,11 +106,12 @@ Folosită de `restoreFromCloud`. Într-o tranzacție: `wipeUserData()` → reins
 
 ## Reguli de implementare
 
-- **Căi din fișiere externe:** orice cale citită dintr-un ZIP sau manifest trece prin `safeImportPath` (fără `..`, fără `SQLite/`); un fișier deja prezent pe telefon nu se suprascrie la import
+- **Căi din fișiere externe:** orice cale citită dintr-un ZIP sau manifest trece prin `safeImportPath` (fără `..`, fără `SQLite/`); un fișier deja prezent pe telefon nu se suprascrie la import, de aceea scrierea e atomică (`writeFileBytes`)
+- **Tranzacții:** doar prin `runInTransaction` (`services/dbTransaction.ts`)
 
 - **Câmpuri noi în DB:** orice tabel sau coloană nouă se adaugă în `exportBackup()` (în manifest) și în `importBackup()` (în import loop)
 - **Entitate nouă:** adaugă în manifest, în `buildFileMap()`, în deduplicare import și în `fileMap` reverse
-- **Fișiere lipsă la export:** `readFileBase64` returnează `null` → fișierul e sărit, metadatele rămân în manifest
+- **Fișiere lipsă la export:** `readFileBytes` returnează `null` → fișierul e sărit, metadatele rămân în manifest
 - **Version bump:** la orice modificare incompatibilă de schemă, incrementează `version` în `exportBackup()` și adaugă branch de compatibilitate în `importBackup()`
 - **Progress:** UI cu ActivityIndicator pentru backup/restore (nu blocant)
 
@@ -168,6 +170,10 @@ Orice modificare de schemă SQLite (tabel/coloană nouă, redenumire, ștergere)
 
 - iCloud delogat → status "unavailable", auto-backup pe pauză
 - Quota plină → eroare clară, banner în Settings
+- Restaurare incompletă → `RestoreResult` numără fișierele nedescărcate / lipsă și rândurile respinse; UI-ul le arată, manifestul întreg se păstrează ca `pre-shrink`, iar `processQueue` reîncearcă descărcarea
+- Meta existent, dar necitibil → manifestul vechi se păstrează înainte de orice upload
+- Pornirea criptării / parolă nouă → manifestul se urcă ÎNAINTEA fișierelor; la oprire → după toate (la restaurare, un fișier în clar sub un manifest criptat se recunoaște după conținut)
+- `cloud_pending_deletes` → o cale refolosită de un fișier curent nu se mai șterge
 - Offline upload → queue în `pending_uploads`, retry la următoarea acțiune
 - Conflict cross-device → last-write-wins, banner pe celălalt device
 - Criptare: pierderea parolei = pierderea backup-ului, by design

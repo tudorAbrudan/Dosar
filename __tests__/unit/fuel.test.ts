@@ -79,13 +79,23 @@ describe('computeConsumptionFromFullToFull', () => {
     expect(result.sparkline).toHaveLength(8);
   });
 
-  it('skips records without km_total or liters', () => {
+  it('numără litrii unei alimentări fără km, la data ei', () => {
     const records: FuelRecord[] = [
       record({ id: '1', date: '2026-01-01', km_total: 100000, liters: 40, is_full: true }),
       record({ id: '2', date: '2026-01-10', km_total: undefined, liters: 20, is_full: true }),
       record({ id: '3', date: '2026-01-15', km_total: 100500, liters: 35, is_full: true }),
     ];
     const result = computeConsumptionFromFullToFull(records);
-    expect(result.avgConsumptionL100).toBeCloseTo(7.0, 2);
+    expect(result.avgConsumptionL100).toBeCloseTo(11.0, 2); // (20 + 35) L / 500 km
+  });
+
+  it('sare peste intervalul în care o alimentare n-are litrii notați', () => {
+    const records: FuelRecord[] = [
+      record({ id: '1', date: '2026-01-01', km_total: 100000, liters: 40 }),
+      record({ id: '2', date: '2026-01-10', km_total: 100200, is_full: false }),
+      record({ id: '3', date: '2026-01-15', km_total: 100500, liters: 10 }),
+      record({ id: '4', date: '2026-02-01', km_total: 101000, liters: 35 }),
+    ];
+    expect(computeConsumptionFromFullToFull(records).sparkline).toEqual([expect.closeTo(7.0, 2)]);
   });
 });

@@ -2,6 +2,12 @@ import { useEffect, useState, useCallback } from 'react';
 import { AppState, AppStateStatus, Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { on } from '@/services/events';
+import {
+  checkAppLockPin,
+  clearPinFailures,
+  dropLockFromPreviousInstall,
+  type PinCheck,
+} from '@/services/appLockPin';
 import { isExternalActivityRunning } from '@/services/pickers';
 import * as settings from '@/services/settings';
 
@@ -15,16 +21,38 @@ export function useAppLock() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    settings
-      .getAppLockEnabled()
-      .then(enabled => {
+    let retry: { remove(): void } | null = null;
+    let cancelled = false;
+    const read = async () => {
+      try {
+        const enabled =
+          (await settings.getAppLockEnabled()) &&
+          !(await dropLockFromPreviousInstall().catch(() => false));
+        if (cancelled) return;
         setLockEnabledState(enabled);
         if (enabled) setLocked(true);
-      })
-      .catch(() => {
-        // SecureStore inaccesibil: fără PIN citibil, o blocare n-ar mai putea fi deschisă.
-      })
-      .finally(() => setLoading(false));
+      } catch {
+        // Pornită în fundal (o notificare iCloud) cu telefonul blocat, aplicația nu poate
+        // citi SecureStore. Setarea se recitește când userul o deschide; altfel blocarea
+        // rămânea oprită până la următoarea pornire.
+        if (!cancelled && AppState.currentState !== 'active') {
+          retry ??= AppState.addEventListener('change', s => {
+            if (s === 'active') void read();
+          });
+          return;
+        }
+        // Inaccesibil și cu aplicația deschisă: fără PIN citibil, o blocare n-ar mai putea
+        // fi deschisă.
+      }
+      retry?.remove();
+      retry = null;
+      if (!cancelled) setLoading(false);
+    };
+    void read();
+    return () => {
+      cancelled = true;
+      retry?.remove();
+    };
   }, []);
 
   // Activarea / dezactivarea din Setări se aplică imediat. Altfel blocarea pornea abia
@@ -75,17 +103,17 @@ export function useAppLock() {
     const { success } = await LocalAuthentication.authenticateAsync({
       promptMessage: 'Deschide aplicația',
     });
-    if (success) setLocked(false);
+    if (success) {
+      setLocked(false);
+      void clearPinFailures().catch(() => undefined);
+    }
     return success;
   }, []);
 
-  const unlockWithPin = useCallback(async (pin: string): Promise<boolean> => {
-    const stored = await settings.getAppLockPin();
-    if (stored === pin) {
-      setLocked(false);
-      return true;
-    }
-    return false;
+  const unlockWithPin = useCallback(async (pin: string): Promise<PinCheck> => {
+    const result = await checkAppLockPin(pin);
+    if (result.ok) setLocked(false);
+    return result;
   }, []);
 
   return {

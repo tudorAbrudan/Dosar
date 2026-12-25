@@ -1,0 +1,34 @@
+id: no-utc-today
+language: ts
+severity: error
+message: >-
+  `toISOString()` dă ziua UTC: între miezul nopții și ora 2-3 în România e încă ieri.
+  Pentru o zi calendaristică folosește `todayIso()` / `toLocalIso(d)` din
+  services/localDate.ts, iar pentru zilele rămase `daysUntilExpiry()` din
+  services/expiry.ts (Expirări arăta cu o zi mai mult, 2026-12-25).
+rule:
+  any:
+    - pattern: new Date($$$ARGS).toISOString().slice(0, 10)
+    - pattern: new Date($$$ARGS).toISOString().split('T')[0]
+files:
+  - "services/**/*.ts"
+  - "hooks/**/*.ts"
+ignores:
+  # Contorul zilnic AI se resetează odată cu cel de pe proxy, la miezul nopții UTC.
+  - "services/aiProvider.ts"
+---
+id: no-utc-today-tsx
+language: tsx
+severity: error
+message: >-
+  `toISOString()` dă ziua UTC: între miezul nopții și ora 2-3 în România e încă ieri.
+  Pentru o zi calendaristică folosește `todayIso()` / `toLocalIso(d)` din
+  services/localDate.ts, iar pentru zilele rămase `daysUntilExpiry()` din
+  services/expiry.ts (Expirări arăta cu o zi mai mult, 2026-12-25).
+rule:
+  any:
+    - pattern: new Date($$$ARGS).toISOString().slice(0, 10)
+    - pattern: new Date($$$ARGS).toISOString().split('T')[0]
+files:
+  - "app/**/*.tsx"
+  - "components/**/*.tsx"

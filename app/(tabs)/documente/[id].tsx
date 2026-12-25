@@ -10,7 +10,6 @@ import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Clipboard from 'expo-clipboard';
-import { Share } from 'react-native';
 import { Text, View } from '@/components/Themed';
 import { DocumentPhotoSection } from '@/components/DocumentPhotoSection';
 import type { PhotoPage } from '@/components/DocumentPhotoSection';
@@ -32,7 +31,8 @@ import {
   getDocumentById,
   deleteDocument,
   updateDocument,
-  addDocumentPage,
+  attachFileToDocument,
+  documentFileRewritten,
   removeDocumentPage,
   setDocumentOcrText,
   reorderAllDocumentFiles,
@@ -52,6 +52,7 @@ import { MedicalRemindersModal } from '@/components/medical/MedicalRemindersModa
 import type { DocumentEntityLink, EntityType } from '@/types';
 import { scheduleExpirationReminders } from '@/services/notifications';
 import { retentionLabel } from '@/services/documentRetention';
+import { todayIso } from '@/services/localDate';
 import {
   addExpiryCalendarEvent,
   addEventToCalendar,
@@ -85,7 +86,13 @@ import { useDocumentReadOnly } from '@/hooks/useShareReadOnly';
 import { ReadOnlyShareBanner } from '@/components/ReadOnlyShareBanner';
 import { DOCUMENT_FIELDS, EXPIRY_FIELD_LABEL } from '@/types/documentFields';
 import type { FieldDef } from '@/types/documentFields';
-import { ensurePhotoLibraryAccess, pickDocument, pickImages, shareFile } from '@/services/pickers';
+import {
+  ensurePhotoLibraryAccess,
+  pickDocument,
+  pickImages,
+  shareFile,
+  shareText,
+} from '@/services/pickers';
 
 // Minimal markdown subset for AI summary rendering.
 // Supports `**bold**` inline + `- ` bullet lines. Anything else = plain paragraph.
@@ -216,7 +223,7 @@ export default function DocumentDetailScreen() {
     // (utilizatorul confunda „re-extrage" cu „rezumă nota").
     const statusLine =
       result.status === 'ok'
-        ? `${result.inserted} ${result.inserted === 1 ? 'valoare numerică extrasă' : 'valori numerice extrase'} (analize)`
+        ? `${result.inserted} ${result.inserted === 1 ? 'valoare numerică extrasă' : 'valori numerice extrase'} (analize)${result.partial ? '. Documentul e lung: s-a citit doar prima parte' : ''}`
         : result.status === 'no_data'
           ? 'AI a citit documentul, dar nu a găsit valori numerice de extras'
           : `Extragere observații: ${result.status}`;
@@ -356,9 +363,9 @@ export default function DocumentDetailScreen() {
     (async () => {
       const items = await getPendingReminders(doc.id);
       if (cancelled) return;
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const today = todayIso();
       const future = items.filter(
-        i => i.suggested_date_iso !== null && i.suggested_date_iso >= todayIso
+        i => i.suggested_date_iso !== null && i.suggested_date_iso >= today
       );
       if (future.length === 0) return;
       setReminderModalProps({ items: future, recordId });
@@ -438,9 +445,8 @@ export default function DocumentDetailScreen() {
         format: ImageManipulator.SaveFormat.JPEG,
       });
       setRotatedUris(prev => ({ ...prev, [page.file_path]: result.uri }));
-      const absoluteUri = toFileUri(page.file_path);
-      const dest = absoluteUri.startsWith('file://') ? absoluteUri.slice(7) : absoluteUri;
-      await FileSystem.copyAsync({ from: result.uri, to: dest });
+      await FileSystem.copyAsync({ from: result.uri, to: toFileUri(page.file_path) });
+      await documentFileRewritten(doc.id, page.file_path);
       // Lock orientarea — OCR-ul nu va mai încerca auto-rotire pe această pagină.
       if (pageId === '__main__') {
         await lockMainOrientation(doc.id);
@@ -517,41 +523,35 @@ export default function DocumentDetailScreen() {
    *  Scanner-ul nativ NU trece pe aici (face deja detecția marginilor). */
   async function cropAndAddPage(uri: string) {
     const croppedUri = await cropImage(uri);
-    if (!croppedUri) return;
-    await saveAndAddPage(croppedUri);
+    if (croppedUri) await saveAndAddPages([croppedUri]);
   }
 
-  async function saveAndAddPage(uri: string) {
+  async function saveAndAddPages(uris: string[]) {
     if (!doc) return;
+    const added: string[] = [];
     try {
-      const { relativePath } = await saveImageAsPage(uri, doc.type);
-      if (!doc.file_path) {
-        await updateDocument(doc.id, {
-          type: doc.type,
-          issue_date: doc.issue_date,
-          expiry_date: doc.expiry_date,
-          note: doc.note,
-          file_path: relativePath,
-          auto_delete: doc.auto_delete,
-        });
-      } else {
-        await addDocumentPage(doc.id, relativePath);
+      for (const uri of uris) {
+        const { relativePath } = await saveImageAsPage(uri, doc.type);
+        await attachFileToDocument(doc.id, relativePath);
+        added.push(relativePath);
       }
-      const updated = await getDocumentById(doc.id);
-      setDoc(updated);
-      // Pasăm documentul actualizat la OCR ca să nu folosim closure-ul stale
-      if (updated) runOcrOnNewPage(relativePath, updated);
     } catch (e) {
       Alert.alert('Eroare', e instanceof Error ? e.message : 'Nu s-a putut adăuga pagina');
     }
+    setDoc(await getDocumentById(doc.id));
+    // Pe rând: fiecare pagină își adaugă textul la cel al documentului.
+    for (const path of added) await runOcrOnNewPage(path, doc.id);
   }
 
-  async function runOcrOnNewPage(localPath: string, currentDoc: DocType) {
+  async function runOcrOnNewPage(localPath: string, documentId: string) {
     try {
       // Pagină nou-adăugată — niciodată lock-uită; lăsăm auto-rotate să încerce
       const { text, rotated } = await ocrWithAutoRotate(localPath, false);
-
+      if (rotated) await documentFileRewritten(documentId, localPath);
       if (!text.trim()) return;
+      // Citit abia acum: cât a rulat OCR-ul, documentul putea fi editat sau reordonat.
+      const currentDoc = await getDocumentById(documentId);
+      if (!currentDoc) return;
 
       const detectedType = detectDocumentType(text);
       const info = extractDocumentInfo(text);
@@ -570,8 +570,6 @@ export default function DocumentDetailScreen() {
         issue_date: info.issue_date ?? currentDoc.issue_date,
         expiry_date: allowExpiry ? (info.expiry_date ?? currentDoc.expiry_date) : undefined,
         note: !currentDoc.note && summary ? summary : currentDoc.note,
-        file_path: currentDoc.file_path,
-        auto_delete: currentDoc.auto_delete,
       };
       await updateDocument(currentDoc.id, updates);
       // Append textul OCR al noii pagini la cel existent
@@ -597,24 +595,13 @@ export default function DocumentDetailScreen() {
       });
       await FileSystem.copyAsync({ from: sourceUri, to: dest });
 
-      if (!doc.file_path) {
-        await updateDocument(doc.id, {
-          type: doc.type,
-          issue_date: doc.issue_date,
-          expiry_date: doc.expiry_date,
-          note: doc.note,
-          file_path: relativePath,
-          auto_delete: doc.auto_delete,
-        });
-      } else {
-        await addDocumentPage(doc.id, relativePath);
-      }
+      await attachFileToDocument(doc.id, relativePath);
 
       // Extrage text din PDF și actualizează OCR
       try {
         const text = await extractTextFromPdf(dest);
         if (text.trim()) {
-          const existingOcr = doc.ocr_text ?? '';
+          const existingOcr = (await getDocumentById(doc.id))?.ocr_text ?? '';
           const newOcrText = existingOcr ? `${existingOcr}\n\n---\n\n${text}` : text;
           await setDocumentOcrText(doc.id, newOcrText);
           if (text.trim().length < 100) {
@@ -636,10 +623,7 @@ export default function DocumentDetailScreen() {
     if (!doc) return;
     try {
       const uris = await scanDocumentPages();
-      if (!uris) return;
-      for (const uri of uris) {
-        await saveAndAddPage(uri);
-      }
+      if (uris) await saveAndAddPages(uris);
     } catch (e) {
       Alert.alert('Eroare', e instanceof Error ? e.message : 'Scanarea a eșuat');
     }
@@ -911,11 +895,13 @@ export default function DocumentDetailScreen() {
       const available = await Sharing.isAvailableAsync();
       if (available) {
         await shareFile(fileUri, {
-          mimeType: 'image/jpeg',
+          ...(isPdfFile(page.file_path)
+            ? { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' }
+            : { mimeType: 'image/jpeg' }),
           dialogTitle: `Distribuie: ${getDocumentLabel(doc!, customTypes)}`,
         });
       } else {
-        await Share.share({
+        await shareText({
           message: shareMessage(doc!),
           title: getDocumentLabel(doc!, customTypes),
         });
@@ -930,7 +916,7 @@ export default function DocumentDetailScreen() {
   const handleShare = async () => {
     if (!doc) return;
     if (allPages.length === 0) {
-      await Share.share({ message: shareMessage(doc), title: getDocumentLabel(doc, customTypes) });
+      await shareText({ message: shareMessage(doc), title: getDocumentLabel(doc, customTypes) });
       return;
     }
     if (allPages.length === 1) {
@@ -938,7 +924,7 @@ export default function DocumentDetailScreen() {
       return;
     }
     // Mai multe pagini — alege care să o distribui
-    showActionMenu('Distribuie imagine', 'Alege pagina:', [
+    showActionMenu('Distribuie', 'Alege pagina:', [
       ...allPages.map((_, idx) => ({
         text: `Pagina ${idx + 1}`,
         onPress: () => shareImageAtIndex(idx),
@@ -987,7 +973,7 @@ export default function DocumentDetailScreen() {
           dialogTitle: 'Exportă ca PDF',
           UTI: 'com.adobe.pdf',
         });
-      else await Share.share({ message: 'PDF generat', url: namedUri, title: pdfFilename });
+      else await shareText({ message: 'PDF generat', url: namedUri, title: pdfFilename });
     } catch (e) {
       if ((e as Error)?.message?.includes('cancel')) return;
       Alert.alert('Eroare', (e as Error)?.message ?? 'Nu s-a putut genera PDF');

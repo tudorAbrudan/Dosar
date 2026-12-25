@@ -17,6 +17,7 @@ import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
 
 import AppLockScreen from '@/components/AppLockScreen';
 import { ActionMenuHost } from '@/components/ui/ActionMenu';
+import { TopOverlay } from '@/components/ui/TopOverlay';
 import OnboardingWizard from '@/components/OnboardingWizard';
 import ReviewSentimentModal from '@/components/ReviewSentimentModal';
 import { UpdateBanner } from '@/components/UpdateBanner';
@@ -66,7 +67,9 @@ export default function RootLayout() {
   }
 
   return (
-    <ShareIntentProvider>
+    // Fără `resetOnBackground`: promptul Face ID trece aplicația în „inactiv”, iar
+    // biblioteca uita fișierul primit înainte să apuce userul să deblocheze.
+    <ShareIntentProvider options={{ resetOnBackground: false }}>
       <RootLayoutNav />
     </ShareIntentProvider>
   );
@@ -270,11 +273,13 @@ function RootLayoutNav() {
           />
         )}
         {appLock.locked && (
-          <AppLockScreen
-            biometricAvailable={appLock.biometricAvailable}
-            onUnlockBiometric={appLock.unlockWithBiometric}
-            onUnlockPin={appLock.unlockWithPin}
-          />
+          <TopOverlay>
+            <AppLockScreen
+              biometricAvailable={appLock.biometricAvailable}
+              onUnlockBiometric={appLock.unlockWithBiometric}
+              onUnlockPin={appLock.unlockWithPin}
+            />
+          </TopOverlay>
         )}
         {onboardingDone === false && (
           <OnboardingWizard onComplete={() => setOnboardingDone(true)} />

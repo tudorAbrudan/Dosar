@@ -44,7 +44,7 @@ const TEXT_EXEMPT = [...ICLOUD_ONLY, /legalTexts\.ts$/, /^app\/partajare\.tsx$/]
 
 const IOS_ONLY_API = /\bAlert\.prompt\b|\bActionSheetIOS\b|\bmaximumZoomScale\b|['"`]itms-apps:|['"`]App-Prefs:/;
 const PICKER_CALL =
-  /\b(launchImageLibraryAsync|requestMediaLibraryPermissionsAsync|getDocumentAsync)\s*\(|\bSharing\.shareAsync\s*\(/;
+  /\b(launchImageLibraryAsync|requestMediaLibraryPermissionsAsync|getDocumentAsync)\s*\(|\bSharing\.shareAsync\s*\(|\bShare\.share\s*\(/;
 const IOS_WORDING = /App Store|Face ID|Touch ID|iPhone|Apple ID/;
 
 function walk(dir, out = []) {

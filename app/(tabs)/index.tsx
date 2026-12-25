@@ -36,7 +36,12 @@ import { buildHomeAlerts } from '@/services/homeAlerts';
 import { InsuranceOfferButton } from '@/components/InsuranceOfferButton';
 import { getDismissedExpiryDocumentIds } from '@/services/reminders';
 import { resolveDocumentEntityName } from '@/services/documentEntityName';
-import { isStaleExpired } from '@/services/expiry';
+import {
+  EXPIRING_SOON_DAYS,
+  daysUntilExpiry,
+  expiryBadgeLabel,
+  isStaleExpired,
+} from '@/services/expiry';
 import { useCloudRestoreDetector } from '@/hooks/useCloudRestoreDetector';
 import { CloudBackupBanner } from '@/components/CloudBackupBanner';
 import { CloudDriveOffBanner } from '@/components/cloud/CloudDriveOffBanner';
@@ -47,7 +52,6 @@ import { MigrateOrphansWizard } from '@/components/medical/MigrateOrphansWizard'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const EXPIRING_DAYS = 30;
 const RECENT_COUNT = 4;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -59,16 +63,12 @@ function greeting(): string {
   return 'Bună seara';
 }
 
-function daysUntil(dateStr: string): number {
-  return Math.ceil((new Date(dateStr).getTime() - Date.now()) / (24 * 60 * 60 * 1000));
-}
-
 function expiryBadge(doc: Document): { label: string; bg: string; fg: string } | null {
   if (!doc.expiry_date) return null;
-  const days = daysUntil(doc.expiry_date);
-  if (days < 0) return { label: 'Expirat', bg: statusColors.critical, fg: onPrimary };
-  if (days <= 30) return { label: `${days}z`, bg: statusColors.warning, fg: onPrimary };
-  return null;
+  const days = daysUntilExpiry(doc.expiry_date);
+  if (days > EXPIRING_SOON_DAYS) return null;
+  const bg = days <= 0 ? statusColors.critical : statusColors.warning;
+  return { label: expiryBadgeLabel(days), bg, fg: onPrimary };
 }
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
@@ -137,32 +137,27 @@ export default function HomeScreen() {
   // Expirate vechi (>30 zile) sunt excluse — rămân pe pagina entității și în RAG,
   // dar nu mai apar pe Home ca atenționare.
   const stats = useMemo(() => {
-    const now = Date.now();
-    const limit30 = now + EXPIRING_DAYS * 24 * 60 * 60 * 1000;
     let expired = 0,
       expiringSoon = 0;
     for (const d of documents) {
       if (!d.expiry_date) continue;
       if (isStaleExpired(d.expiry_date)) continue;
       if (dismissedExpiryIds.has(d.id)) continue;
-      const t = new Date(d.expiry_date).getTime();
-      if (t < now) expired++;
-      else if (t <= limit30) expiringSoon++;
+      const days = daysUntilExpiry(d.expiry_date);
+      if (days < 0) expired++;
+      else if (days <= EXPIRING_SOON_DAYS) expiringSoon++;
     }
     return { total: documents.length, expired, expiringSoon };
   }, [documents, dismissedExpiryIds]);
 
   // ── Expiring soon (30 days) ───────────────────────────────────────────────────
   const expiringSoon = useMemo(() => {
-    const now = Date.now();
-    const limit = now + EXPIRING_DAYS * 24 * 60 * 60 * 1000;
     return documents
       .filter(d => {
         if (!d.expiry_date) return false;
         if (isStaleExpired(d.expiry_date)) return false;
         if (dismissedExpiryIds.has(d.id)) return false;
-        const t = new Date(d.expiry_date).getTime();
-        return t <= limit;
+        return daysUntilExpiry(d.expiry_date) <= EXPIRING_SOON_DAYS;
       })
       .sort((a, b) => new Date(a.expiry_date!).getTime() - new Date(b.expiry_date!).getTime())
       .slice(0, 5);
@@ -376,7 +371,7 @@ export default function HomeScreen() {
           <RNView style={styles.section}>
             <RNView style={styles.sectionHeader}>
               <RNText style={[styles.sectionLabel, { color: C.textSecondary }]}>
-                EXPIRĂ ÎN {EXPIRING_DAYS} ZILE
+                EXPIRĂ ÎN {EXPIRING_SOON_DAYS} ZILE
               </RNText>
               <Pressable onPress={() => router.push('/(tabs)/expirari')}>
                 <RNText style={styles.sectionLink}>Vezi toate</RNText>

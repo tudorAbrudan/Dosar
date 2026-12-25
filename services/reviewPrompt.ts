@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DeviceEventEmitter, Linking, Platform } from 'react-native';
 import * as StoreReview from 'expo-store-review';
 
+import { todayIso } from './localDate';
+
 export const REVIEW_PROMPT_EVENT = 'review_prompt_show';
 
 const KEY_INSTALL_DATE = 'review_install_date';
@@ -21,10 +23,6 @@ const SHOW_DELAY_MS = 1500;
 const FEEDBACK_EMAIL = 'apps.tudor@gmail.com';
 
 export type ReviewSentiment = 'positive' | 'negative';
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function daysBetween(isoA: string, isoB: string): number {
   const a = new Date(isoA).getTime();

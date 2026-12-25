@@ -52,6 +52,7 @@ it('oprită din Setări, nu cere nimic', async () => {
 });
 
 it('cu App Lock, PIN-ul aplicației deschide și dosarul', async () => {
+  jest.spyOn(settings, 'isOnboardingDone').mockResolvedValue(true);
   jest.spyOn(settings, 'getAppLockEnabled').mockResolvedValue(true);
   jest.spyOn(settings, 'getAppLockPin').mockResolvedValue('1234');
   const lock = await open();

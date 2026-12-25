@@ -1,4 +1,5 @@
 import { extractPlateNumber } from '../ocr';
+import { MONEY, amountAfter } from './money';
 import type { ExtractResult } from './types';
 import { findDateNear, mmYyyyToSortKey } from './utils';
 import { detectInsurer, detectInsurerFromPolicyNumber } from './insurers';
@@ -156,18 +157,11 @@ export function extractRca(text: string): ExtractResult {
   }
 
   // Prima de asigurare — caută suma totală de plată
-  const primaPatterns = [
-    /prim[aă]\s*(?:de\s*asigurare|total[aă])?\s*[:\s]+(\d+[.,]\d{2})/i,
-    /total\s*(?:de\s*plat[aă])?\s*[:\s]+(\d+[.,]\d{2})\s*(?:RON|ron|lei)/i,
-    /de\s*plat[aă]\s*[:\s]+(\d+[.,]\d{2})/i,
-  ];
-  for (const p of primaPatterns) {
-    const m = text.match(p);
-    if (m) {
-      meta['prima'] = m[1].replace(',', '.');
-      break;
-    }
-  }
+  const prima =
+    amountAfter(text, ['prim[aă]\\s*(?:de\\s*asigurare|total[aă])?']) ??
+    amountAfter(text, ['\\btotal\\s*(?:de\\s*plat[aă])?'], { money: `${MONEY}\\s*(?:RON|lei)` }) ??
+    amountAfter(text, ['de\\s*plat[aă]']);
+  if (prima) meta['prima'] = prima;
 
   // Date validitate
   const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|data\s*expir|p[âa]n[ăa]\s*la/i);

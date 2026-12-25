@@ -39,6 +39,7 @@ import {
 import * as cloudStorage from '@/services/cloudStorage';
 import * as cloudSync from '@/services/cloudSync';
 import type { RestoreProgress } from '@/services/cloudSync';
+import { describeIncompleteRestore } from '@/services/cloud/restoreMessage';
 import { CloudRestoreProgress } from '@/components/CloudRestoreProgress';
 import { useThemePreference } from '@/hooks/useThemeScheme';
 
@@ -334,13 +335,15 @@ export default function OnboardingWizard({ onComplete }: Props) {
       bytesTotal: 0,
     });
     try {
-      await cloudSync.restoreFromCloud(p => setCloudRestoreProgress(p), key);
+      const result = await cloudSync.restoreFromCloud(p => setCloudRestoreProgress(p), key);
       // Abia după o restaurare reușită: pornit înainte, un restore eșuat lăsa backup-ul
       // activ, iar starea goală de pe telefon înlocuia backup-ul la ieșirea din aplicație.
       await settings.setCloudBackupEnabled(true);
       setCloudRestoring(false);
       setCloudRestoreProgress(null);
       gotoNextActive();
+      const incomplete = describeIncompleteRestore(result);
+      if (incomplete) Alert.alert('Restaurare incompletă', incomplete);
     } catch (e) {
       setCloudRestoring(false);
       setCloudRestoreProgress(null);

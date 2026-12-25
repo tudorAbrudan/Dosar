@@ -11,12 +11,14 @@ import * as fuel from './fuel';
 import * as maintenance from './maintenance';
 import * as providers from './serviceProviders';
 import { getCustomTypes } from './customTypes';
+import { sniffFileExtension } from './fileType';
 import { safeImportPath, toFileUri, toRelativePath } from './fileUtils';
 import { addVehiclePhotos, buildEntityFileMap, type EntityNameMaps } from './fileOrganization';
 import { getCloudEncryptionEnabled, setCloudEncryptionEnabled } from './settings';
 import {
   PasswordRequiredError,
   adoptEncryptionParams,
+  base64ToBytes,
   decryptString,
   decryptToBase64,
   encryptBase64,
@@ -267,21 +269,26 @@ const PRE_SHRINK_KEEP = 3;
 
 /**
  * True dacă manifestul nou e semnificativ mai mic decât cel din cloud: dispar toate
- * dosarele medicale, scad persoanele sau documentele cu >30%. Regresia 2026-10-01:
+ * dosarele medicale, scad persoanele, dispar toate documentele sau toate entitățile, ori
+ * scad cu >30%. Regresia 2026-10-01:
  * o stare redusă (restore parțial / reinstalare) se încărca peste singurul backup bun.
  * Doar semnalează — apelantul păstrează manifestul vechi înainte să-l suprascrie.
  */
 export function detectManifestShrink(
-  prev: Pick<CloudManifestMeta, 'documentCount' | 'personCount' | 'medicalRecordCount'> | null,
-  next: { documents: number; persons: number; medicalRecords: number }
+  prev: Pick<
+    CloudManifestMeta,
+    'documentCount' | 'personCount' | 'medicalRecordCount' | 'entityCount'
+  > | null,
+  next: { documents: number; persons: number; medicalRecords: number; entities: number }
 ): boolean {
   if (!prev) return false;
   if (prev.medicalRecordCount != null && prev.medicalRecordCount > 0 && next.medicalRecords === 0) {
     return true;
   }
   if (prev.personCount != null && next.persons < prev.personCount) return true;
-  if (prev.documentCount >= 5 && next.documents < prev.documentCount * 0.7) return true;
-  return false;
+  const shrunk = (before: number, after: number) =>
+    before > 0 && (after === 0 || (before >= 5 && after < before * 0.7));
+  return shrunk(prev.documentCount, next.documents) || shrunk(prev.entityCount ?? 0, next.entities);
 }
 
 /**
@@ -348,7 +355,18 @@ export async function uploadManifestIfChanged(): Promise<boolean> {
 
   const state = await getCloudState();
   // Snapshot al meta-ului din cloud: comparat cu hash-ul local și folosit la rollback.
-  const previousMeta = await readCloudMeta();
+  // Un meta care există, dar nu poate fi citit (iCloud încă nu l-a adus pe telefon) NU
+  // înseamnă „nu există backup”: nu știm ce am suprascrie.
+  let previousMeta: CloudManifestMeta | null = null;
+  let metaUnreadable = false;
+  try {
+    previousMeta = await readCloudMetaOrThrow();
+  } catch {
+    metaUnreadable = true;
+  }
+  // Criptarea tocmai oprită: fișierele se re-urcă necriptat, iar cele nerezolvate încă se
+  // pot citi doar cu manifestul vechi (parola lui e în meta).
+  if (!encryptionEnabled && previousMeta?.encrypted && (await hasFilesToReupload())) return false;
   // Fără modificări locale de la ultimul upload nu urcăm dacă iCloud are deja starea
   // asta SAU un backup făcut între timp de alt telefon (ar fi suprascris cu date mai
   // vechi; telefonul acesta îl vede ca „backup mai nou"). Un manifest șters din iCloud
@@ -376,6 +394,15 @@ export async function uploadManifestIfChanged(): Promise<boolean> {
   const encryption = encrypted ? await getEncryptionParams() : null;
 
   const documentCount = payload.documents.length;
+  // check-hardcoded-entities-disable-next-cluster
+  const entityCount = [
+    payload.persons,
+    payload.properties,
+    payload.vehicles,
+    payload.cards,
+    payload.animals,
+    payload.companies,
+  ].reduce((sum, list) => sum + list.length, 0);
   const fileCount =
     payload.documents.filter(d => d.file_path).length + payload.documentPages.length;
   const meta: CloudManifestMeta = {
@@ -388,6 +415,7 @@ export async function uploadManifestIfChanged(): Promise<boolean> {
     fileCount,
     personCount: payload.persons.length,
     medicalRecordCount: payload.medicalRecords.length,
+    entityCount,
     ...(encryption ? { encryption } : {}),
   };
 
@@ -395,10 +423,12 @@ export async function uploadManifestIfChanged(): Promise<boolean> {
   // păstrăm manifestul vechi ÎNAINTE să-l suprascriem. Dacă păstrarea eșuează, NU
   // suprascriem (mai bine un backup întârziat decât unul pierdut).
   if (
+    metaUnreadable ||
     detectManifestShrink(previousMeta, {
       documents: documentCount,
       persons: payload.persons.length,
       medicalRecords: payload.medicalRecords.length,
+      entities: entityCount,
     })
   ) {
     await preserveManifestBeforeShrink();
@@ -472,13 +502,37 @@ async function addEncryptionParamsToLegacyMeta(): Promise<void> {
 
 export async function readCloudMeta(): Promise<CloudManifestMeta | null> {
   if (!(await cloudStorage.isAvailable())) return null;
+  return readCloudMetaOrThrow().catch(() => null);
+}
+
+/** null = nu există; aruncă dacă există, dar nu poate fi citit. */
+async function readCloudMetaOrThrow(): Promise<CloudManifestMeta | null> {
   if (!(await cloudStorage.exists(META_PATH))) return null;
-  try {
-    const text = await cloudStorage.readFile(META_PATH, 'utf8');
-    return JSON.parse(text) as CloudManifestMeta;
-  } catch {
-    return null;
-  }
+  return JSON.parse(await cloudStorage.readFile(META_PATH, 'utf8')) as CloudManifestMeta;
+}
+
+/** Fișiere urcate deja, care așteaptă să fie re-urcate (fără cele care nu mai pot fi). */
+async function hasFilesToReupload(): Promise<boolean> {
+  const row = await db.getFirstAsync<{ id: number }>(
+    `SELECT id FROM pending_uploads
+     WHERE uploaded_at IS NULL AND uploaded_remote_path IS NOT NULL
+       AND (last_error IS NULL
+            OR (last_error NOT LIKE 'Fișier prea mare%' AND last_error NOT LIKE 'Fișier lipsă%'))
+     LIMIT 1`
+  );
+  return !!row;
+}
+
+/**
+ * La pornirea criptării sau schimbarea parolei, manifestul pleacă înaintea fișierelor. Cu
+ * ordinea inversă, o întrerupere lăsa fișiere criptate sub un manifest care nu știe de
+ * criptare, iar restaurarea le scria pe disc ca poze stricate. Așa, cele rămase
+ * necriptate se recunosc la restaurare (`openCloudFile`).
+ */
+async function uploadManifestBeforeEncryptedFiles(): Promise<void> {
+  const [meta, params] = await Promise.all([readCloudMetaOrThrow(), getEncryptionParams()]);
+  if (!meta || (meta.encrypted && meta.encryption?.salt === params?.salt)) return;
+  await uploadManifestIfChanged();
 }
 
 // TODO(task-9): namespace remote paths by document_id if filenames ever collide.
@@ -644,7 +698,13 @@ async function processPendingDeletes(): Promise<void> {
     const remoteRel = row.remote_rel ?? fileNameFromPath(row.file_path);
     const remote = remotePathForRel(remoteRel);
     try {
-      await cloudStorage.deleteFile(remote);
+      // Calea poate fi refolosită între timp (poza nouă a mașinii, un document recuperat
+      // din ZIP): atunci acolo e fișierul curent, nu cel șters.
+      const reused = await db.getFirstAsync<{ id: number }>(
+        'SELECT id FROM pending_uploads WHERE uploaded_at IS NOT NULL AND uploaded_remote_path = ? LIMIT 1',
+        [remoteRel]
+      );
+      if (!reused) await cloudStorage.deleteFile(remote);
       await db.runAsync('DELETE FROM cloud_pending_deletes WHERE file_path = ?', [row.file_path]);
     } catch (e) {
       console.warn(
@@ -804,6 +864,8 @@ export async function processQueue(onProgress?: (p: BackupProgress) => void): Pr
     return;
   }
 
+  if (encryptionEnabled && isSessionUnlocked()) await uploadManifestBeforeEncryptedFiles();
+
   // Pre-stat fișierele care nu au file_size cache-uit, ca bytesTotal să fie
   // realist de la primul tick. info.exists e cheap pe FS local.
   const stats = await Promise.all(
@@ -841,11 +903,31 @@ export async function processQueue(onProgress?: (p: BackupProgress) => void): Pr
     try {
       const localUri = toFileUri(row.file_path);
       const info = await FileSystem.getInfoAsync(localUri);
-      if (!info.exists) {
-        await db.runAsync(
-          'UPDATE pending_uploads SET attempt_count = ?, last_error = ? WHERE id = ?',
-          [MAX_ATTEMPTS, 'Fișier lipsă de pe disk', row.id]
+      if (!info.exists && !(encryptionEnabled && !isSessionUnlocked())) {
+        // O restaurare care n-a apucat să-l descarce: îl aducem acum din iCloud.
+        const rel = structuredMap[toRelativePath(row.file_path)] ?? fileNameFromPath(row.file_path);
+        const outcome = await downloadCloudFile(
+          row.file_path,
+          rel,
+          encryptionEnabled ? getSessionKey() : null
         );
+        if (outcome === 'ok') {
+          await db.runAsync(
+            'UPDATE pending_uploads SET uploaded_at = ?, uploaded_remote_path = ?, last_error = NULL WHERE id = ?',
+            [Date.now(), rel, row.id]
+          );
+          emit('documents:changed');
+        } else if (outcome === 'missing') {
+          await db.runAsync(
+            'UPDATE pending_uploads SET attempt_count = ?, last_error = ? WHERE id = ?',
+            [MAX_ATTEMPTS, 'Fișier lipsă de pe disk', row.id]
+          );
+        } else {
+          await db.runAsync(
+            'UPDATE pending_uploads SET attempt_count = attempt_count + 1, last_error = ? WHERE id = ?',
+            ['Descărcarea din iCloud a eșuat', row.id]
+          );
+        }
         return;
       }
       if ('size' in info && typeof info.size === 'number' && info.size > MAX_FILE_BYTES) {
@@ -1087,6 +1169,17 @@ export interface RestoreProgress {
   bytesTotal: number;
 }
 
+export interface RestoreResult {
+  documentCount: number;
+  fileCount: number;
+  /** Fișiere din iCloud care nu s-au putut descărca; se reîncearcă la sincronizare. */
+  failedFiles: number;
+  /** Fișiere pe care backup-ul le menționează, dar care nu sunt în iCloud. */
+  missingFiles: number;
+  /** Înregistrări din backup care nu au putut fi salvate. */
+  errors: string[];
+}
+
 export interface RestoreEstimate {
   /** Mărimea manifestului în bytes (cca 1-10 KB pentru manifeste mici). */
   manifestBytes: number;
@@ -1207,6 +1300,46 @@ export async function estimateRestoreSize(key?: Uint8Array): Promise<RestoreEsti
   };
 }
 
+/**
+ * Conținutul în clar al unui fișier din iCloud; null dacă nu se poate deschide cu cheia dată.
+ * Cât se re-urcă fișierele după pornirea sau oprirea criptării, unele sunt încă în clar
+ * sub un manifest criptat: se recunosc după conținut.
+ */
+async function openCloudFile(base64: string, key: Uint8Array | null): Promise<string | null> {
+  if (!key) return base64;
+  try {
+    return await decryptToBase64(base64, key);
+  } catch {
+    // 1368 de caractere base64 = primii 1026 de octeți.
+    return sniffFileExtension(base64ToBytes(base64.slice(0, 1368))) ? base64 : null;
+  }
+}
+
+/** Aduce un fișier din iCloud la calea lui locală. `missing` = nu e în iCloud. */
+async function downloadCloudFile(
+  fileRel: string,
+  remoteRel: string,
+  key: Uint8Array | null
+): Promise<'ok' | 'missing' | 'failed'> {
+  const remote = remotePathForRel(remoteRel);
+  try {
+    if (!(await cloudStorage.exists(remote))) return 'missing';
+    const base64 = await openCloudFile(await cloudStorage.readFile(remote, 'base64'), key);
+    if (base64 === null) return 'failed';
+    const localUri = toFileUri(fileRel);
+    await FileSystem.makeDirectoryAsync(localUri.substring(0, localUri.lastIndexOf('/')), {
+      intermediates: true,
+    });
+    await FileSystem.writeAsStringAsync(localUri, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return 'ok';
+  } catch (e) {
+    console.warn('[cloudSync] descărcare eșuată:', fileRel, e instanceof Error ? e.message : e);
+    return 'failed';
+  }
+}
+
 // Set deduplicates because a document and its page may legitimately share
 // the same `file_path` in legacy data; we don't want to download twice.
 function collectFileNamesFromPayload(payload: Record<string, unknown>): string[] {
@@ -1227,8 +1360,8 @@ function collectFileNamesFromPayload(payload: Record<string, unknown>): string[]
  *
  * Pași raportați prin `onProgress`: `manifest` → `files` → `apply` → `done`.
  *
- * Erorile per-fișier (rețea, lipsă remote) sunt logate în consolă și sărite,
- * nu opresc restore-ul. Eșecul în `applyManifest` rollback-uiește tranzacția
+ * Erorile per-fișier (rețea, lipsă remote) nu opresc restore-ul: sunt numărate în
+ * rezultat, iar apelantul le arată. Eșecul în `applyManifest` rollback-uiește tranzacția
  * și DB-ul rămâne în starea anterioară.
  *
  * La final șterge `pending_uploads` în întregime — restore-ul este sursa
@@ -1256,14 +1389,14 @@ function collectFileNamesFromPayload(payload: Record<string, unknown>): string[]
 export async function restoreFromCloud(
   onProgress?: (p: RestoreProgress) => void,
   key?: Uint8Array
-): Promise<{ documentCount: number; fileCount: number }> {
+): Promise<RestoreResult> {
   // Toată restaurarea (descărcarea durează minute, apoi aplicarea și preluarea
   // criptării) e o fereastră de import: upload-ul din fundal (`useCloudBackup`) și
   // sync-ul de partajare nu pornesc. Altfel starea de dinainte de restaurare putea
   // suprascrie backup-ul care se restaurează, iar pe un telefon nou un manifest
   // necriptat putea ajunge peste unul criptat.
   const endImport = beginImport({ restore: false });
-  let result: { documentCount: number; fileCount: number };
+  let result: RestoreResult;
   try {
     result = await runRestoreFromCloud(onProgress, key);
   } finally {
@@ -1279,7 +1412,7 @@ export async function restoreFromCloud(
 async function runRestoreFromCloud(
   onProgress: ((p: RestoreProgress) => void) | undefined,
   key: Uint8Array | undefined
-): Promise<{ documentCount: number; fileCount: number }> {
+): Promise<RestoreResult> {
   if (!(await cloudStorage.isAvailable())) {
     throw new Error('iCloud nu este disponibil');
   }
@@ -1352,6 +1485,8 @@ async function runRestoreFromCloud(
   // populăm `pending_uploads` cu `uploaded_at` setat (= deja sincronizate, nu
   // re-uploadează la următorul reconcile).
   const restoredFiles: { file_path: string; size: number }[] = [];
+  let failedFiles = 0;
+  let missingFiles = 0;
 
   const downloadOne = async (fileRel: string): Promise<void> => {
     const remoteSize = remoteSizes.get(fileRel) ?? 0;
@@ -1359,39 +1494,34 @@ async function runRestoreFromCloud(
       const localUri = `${FileSystem.documentDirectory}${fileRel}`;
       const localInfo = await FileSystem.getInfoAsync(localUri);
       if (localInfo.exists) {
-        // Fișierul există local — îl considerăm sincronizat (skip download).
+        // Există local, deci nu se descarcă. Sincronizat e doar dacă e și în iCloud;
+        // altfel rămâne de urcat.
+        if (!remoteExists.has(fileRel)) return;
         const localSize =
           'size' in localInfo && typeof localInfo.size === 'number' ? localInfo.size : remoteSize;
         restoredFiles.push({ file_path: fileRel, size: localSize });
         return;
       }
-      const remote = remotePathForRel(resolveRemoteRel(manifestFileMap, fileRel));
-      if (!remoteExists.has(fileRel)) return;
+      if (!remoteExists.has(fileRel)) {
+        missingFiles += 1;
+        return;
+      }
       if (remoteSize > MAX_FILE_BYTES) {
+        failedFiles += 1;
         console.warn(
           `[cloudSync.restore] skip oversized file "${fileRel}" (${Math.round(remoteSize / 1024 / 1024)} MB > limită ${MAX_FILE_BYTES / 1024 / 1024} MB)`
         );
         return;
       }
-      let base64 = await cloudStorage.readFile(remote, 'base64');
-      if (isEncrypted && sessionKey) {
-        try {
-          base64 = await decryptToBase64(base64, sessionKey);
-        } catch (e) {
-          console.warn(
-            `[cloudSync.restore] skip file "${fileRel}" (decrypt failed):`,
-            e instanceof Error ? e.message : e
-          );
-          return;
-        }
-      }
-      const dir = localUri.substring(0, localUri.lastIndexOf('/'));
-      await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-      await FileSystem.writeAsStringAsync(localUri, base64, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-      restoredFiles.push({ file_path: fileRel, size: remoteSize });
+      const outcome = await downloadCloudFile(
+        fileRel,
+        resolveRemoteRel(manifestFileMap, fileRel),
+        sessionKey
+      );
+      if (outcome === 'ok') restoredFiles.push({ file_path: fileRel, size: remoteSize });
+      else failedFiles += 1;
     } catch (e) {
+      failedFiles += 1;
       const message = e instanceof Error ? e.message : 'Eroare necunoscută';
       console.warn(`[cloudSync.restore] skip file "${fileRel}":`, message);
     } finally {
@@ -1412,7 +1542,9 @@ async function runRestoreFromCloud(
   // dacă restore-ul aduce date greșite. Best-effort: nu blochează fluxul.
   await writePreRestoreSnapshot();
 
-  await applyManifest(payload, { wipeFirst: true });
+  const { errors } = await applyManifest(payload, { wipeFirst: true });
+  // Restaurare incompletă: următorul upload ar pune starea redusă peste backup-ul întreg.
+  if (errors.length > 0 || failedFiles > 0) await preserveManifestBeforeShrink();
   onProgress?.({ phase: 'apply', current: 1, total: 1, bytesDone, bytesTotal });
 
   if (sessionKey) {
@@ -1452,5 +1584,8 @@ async function runRestoreFromCloud(
   return {
     documentCount: asArray(payload.documents).length,
     fileCount: fileNames.length,
+    failedFiles,
+    missingFiles,
+    errors,
   };
 }

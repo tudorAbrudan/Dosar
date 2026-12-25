@@ -1,6 +1,7 @@
 import TextRecognition from '@react-native-ml-kit/text-recognition';
 import type { TextBlock } from '@react-native-ml-kit/text-recognition';
 import type { DocumentType } from '@/types';
+import { amountAfter, amountBeforeCurrency, normalizeAmount } from './ocr/money';
 
 export type { TextBlock };
 
@@ -146,18 +147,22 @@ export function extractFuelInfo(text: string): FuelInfo {
   // Word boundary pe Total + lookahead negativ ca SUBTOTAL și TOTAL TVA să nu
   // câștige înaintea liniei TOTAL pure. Calculat ÎNAINTEA litrilor — folosit
   // de cross-check-ul matematic pentru cantitate.
-  const pricePatterns = [
-    /\bTotal\s*:\s*(\d+\.?\d*)/i,
-    /\bTotal(?!\s+TVA)\s*:?\s*(\d+\.?\d*)/i,
-    /Suma\s*:?\s*(\d+\.?\d*)/i,
-    /(\d+\.?\d*)\s*(?:RON|lei)\b/i,
-  ];
-  for (const p of pricePatterns) {
-    const m = normalized.match(p);
-    if (m) {
-      result.price = parseFloat(m[1]);
-      break;
-    }
+  // Întâi formatul cu mii („1.234,56”), pe textul brut; apoi cel simplu, unde „7.249 lei/L”
+  // e un preț cu trei zecimale, nu o mie.
+  const priceLabels = [/\bTotal\s*:\s*/, /\bTotal(?!\s+TVA)\s*:?\s*/, /Suma\s*:?\s*/];
+  const thousands = String.raw`(\d{1,3}(?:[ .,]\d{3})+[.,]\d{2})(?!\d)`;
+  for (const label of priceLabels) {
+    const grouped = text.match(new RegExp(label.source + thousands, 'i'));
+    const plain = normalized.match(new RegExp(label.source + String.raw`(\d+\.?\d*)`, 'i'));
+    if (grouped) result.price = parseFloat(normalizeAmount(grouped[1]));
+    else if (plain) result.price = parseFloat(plain[1]);
+    if (result.price !== undefined) break;
+  }
+  if (result.price === undefined) {
+    const price =
+      amountBeforeCurrency(text, 'RON\\b|lei\\b') ??
+      normalized.match(/(\d+\.?\d*)\s*(?:RON|lei)\b/i)?.[1];
+    if (price) result.price = parseFloat(price);
   }
 
   // Litri — strategia ierarhică:
@@ -254,18 +259,10 @@ export function extractInvoiceInfo(text: string): InvoiceInfo {
   if (invoiceMatch) result.invoice_number = invoiceMatch[1].trim();
 
   // Sumă total
-  const amountPatterns = [
-    /[Tt]otal\s*(?:de\s*plat[aă])?\s*:?\s*(\d+[.,]\d{2})/,
-    /[Ss]uma\s*:?\s*(\d+[.,]\d{2})/,
-    /(\d+[.,]\d{2})\s*(?:RON|ron|lei|LEI)/,
-  ];
-  for (const p of amountPatterns) {
-    const m = text.match(p);
-    if (m) {
-      result.amount = m[1].replace(',', '.');
-      break;
-    }
-  }
+  const amount =
+    amountAfter(text, ['\\btotal\\s*(?:de\\s*plat[aă])?', 'suma']) ??
+    amountBeforeCurrency(text, 'RON|lei');
+  if (amount) result.amount = amount;
 
   // Scadentă: "Scadentă la", "Data scadenței"
   const dueDatePatterns = [/scaden[tț][aă]\s*(?:la\s*)?(\d{2}[.\/-]\d{2}[.\/-]\d{4})/i];
@@ -679,34 +676,35 @@ export function detectDocumentType(text: string): DocumentType | null {
   if (/fi[sș][aă] de consulta[tț]ie|fi[sș][aă] consulta[tț]ie/.test(t)) return 'fisa_consultatie';
   if (/re[tț]et[aă] medical[aă]|prescrip[tț]ie medical[aă]|rp\/?\s*medicament/.test(t))
     return 'reteta_medicala';
-  // Imagistică: RMN/CT/ecografie/radiografie + secțiunea „Concluzie" sau
-  // „Descriere" + medic radiolog. Indicatorii sunt cumulativi.
-  if (
-    /(rmn|ct|computer tomograf|tomografie|ecografie|ecografic|radiografie|mamografie|scintigrafie)/.test(
-      t
-    )
-  ) {
-    if (/concluzie|descriere|radiolog|imagistic[aă]/.test(t)) return 'imagistica';
+  // Imagistică: investigația + secțiunea „Concluzie” / „Descriere” sau medicul radiolog.
+  // Indicatorii sunt cumulativi, iar acronimele se caută ca întregi cuvinte: `ct` fără
+  // limite se găsește în „factură”, „contract”, „defect”, iar „descriere” e o coloană
+  // obișnuită pe facturi. „CT” singur (și prescurtarea pentru „cont”) cere context medical.
+  const isInvoice = /factur[aă]|invoice/.test(t) && /\btva\b|total|scaden[tț]/.test(t);
+  const isImaging =
+    /\brmn\b|computer tomograf|tomografi|ecografi|radiografi|mamografi|scintigrafi/.test(t) ||
+    (/\bct\b/.test(t) && /radiolog|imagistic|\bexam|pacient|\bnativ|contrast/.test(t));
+  if (isImaging && !isInvoice && /concluzi|descriere|radiolog|imagistic/.test(t)) {
+    return 'imagistica';
   }
-  // Analize: indicatori clari + valori cu unități + referință.
+  // Analize: indicatori clari + valori cu unități + referință („Interval biologic de
+  // referință” pe buletinele acreditate).
   if (
-    /(hemoleucogram[aă]|biochimie|hemoglobin[aă]|glicemie|lipidogram[aă]|tsh|t3|t4|colesterol|transaminaze|ureea|creatinin[aă])/.test(
+    /hemoleucogram[aă]|biochimie|hemoglobin[aă]|glicemie|lipidogram[aă]|\btsh\b|\bf?t[34]\b|colesterol|transaminaze|\buree|creatinin[aă]/.test(
+      t
+    ) &&
+    /valori? (?:biologic[aeă] )?de referin[tț][aă]|interval(?:e|ul)? (?:biologic[eă]? )?(?:de )?referin[tț][aă]|limit[aă] (?:laboratorului|normal[aă])/.test(
       t
     )
   ) {
-    if (
-      /valori? de referin[tț][aă]|interval (de )?referin[tț][aă]|limit[aă] (laboratorului|normal[aă])/.test(
-        t
-      )
-    )
-      return 'analize_medicale';
+    return 'analize_medicale';
   }
   // Vaccin uman: separat de vaccin_animal. „Vaccin"/„Vaccinare" + nume vaccin
   // uman + cabinet, NU cuvinte veterinare.
   if (
     /(vaccin|vaccinare|certificat (de )?vaccinare)/.test(t) &&
     !/veterinar|clinic[aă] veterinar[aă]|cabinet veterinar|\bvet\b/.test(t) &&
-    /(bcg|dtpa|ror|hpv|grip[aă]|covid|hepatit[aă] [ab]|td|tdap|polio|pneumococ)/.test(t)
+    /\b(?:bcg|dtpa|ror|hpv|grip[aă]|covid|hepatit[aă] [ab]|td|tdap|polio|pneumococ)/.test(t)
   ) {
     return 'vaccin_persoana';
   }
@@ -744,7 +742,7 @@ export function detectDocumentType(text: string): DocumentType | null {
   //    fals pozitive pe documente medicale CNAS care au „Contract/convenție
   //    Nr X" ca referință administrativă) ─────────────────────────────────────
   if (
-    /(^|\n)\s*contract\s+(de\s+)?(prest[aă]ri serv|[îi]nchiriere|chirie|v[âa]nzare|cump[aă]rare|servicii|munc[aă]|colaborare|comodat|mandat|consign[aă]) /.test(
+    /(^|\n)\s*contract\s+(de\s+)?(prest[aă]ri serv|[îi]nchiriere|chirie|v[âa]nzare|cump[aă]rare|servicii|munc[aă]|colaborare|comodat|mandat|consign[aă])/.test(
       t
     )
   )

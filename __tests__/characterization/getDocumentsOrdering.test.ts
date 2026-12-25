@@ -32,9 +32,9 @@ beforeAll(() => {
 });
 
 function resetSchema(): void {
-  const tables = testDb._raw
-    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-    .all() as { name: string }[];
+  const tables = testDb._raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as {
+    name: string;
+  }[];
   testDb._raw.pragma('foreign_keys = OFF');
   for (const t of tables) {
     if (t.name.startsWith('sqlite_')) continue;

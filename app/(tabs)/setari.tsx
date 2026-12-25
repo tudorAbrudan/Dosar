@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as localModel from '@/services/localModel';
 import type { LocalModelEntry } from '@/services/localModel';
-import * as FileSystem from 'expo-file-system/legacy';
 import {
   StyleSheet,
   ScrollView,
@@ -53,6 +52,7 @@ import { AI_CONSENT_KEY } from '@/services/aiProvider';
 import { clearAllPerTypeConsents, hasAnyPerTypeConsent } from '@/services/ocrConsent';
 import { scheduleExpirationReminders } from '@/services/notifications';
 import { deleteAllUserData, exportBackup, importBackup } from '@/services/backup';
+import { deleteLocalUserFiles } from '@/services/localFilesWipe';
 import { repairFilePaths } from '@/services/filePathRepair';
 import { checkForUpdateForced, openAppStore } from '@/services/updateCheck';
 import {
@@ -1041,13 +1041,7 @@ export default function SetariScreen() {
               // pentru sync corect la reactivare), modelele AI, registrul de partajare.
               await deleteAllUserData();
 
-              // Șterge fișierele atașate (poze/PDF-uri documente, foto vehicule).
-              const docDir = FileSystem.documentDirectory;
-              if (docDir) {
-                for (const sub of ['documents', 'vehicles']) {
-                  await FileSystem.deleteAsync(`${docDir}${sub}`, { idempotent: true });
-                }
-              }
+              const filesLeft = await deleteLocalUserFiles();
 
               // Notifică hook-urile (useDocuments, useEntities, ...) să dea refresh.
               emit('documents:changed');
@@ -1058,7 +1052,9 @@ export default function SetariScreen() {
 
               Alert.alert(
                 'Date șterse',
-                'Toate datele locale au fost șterse. Backup-ul din cloud rămâne disponibil pentru restore.'
+                filesLeft > 0
+                  ? 'Datele au fost șterse, dar unele fișiere nu. Repornește aplicația și încearcă din nou „Șterge toate datele”.'
+                  : 'Toate datele locale au fost șterse. Backup-ul din cloud rămâne disponibil pentru restore.'
               );
             } catch (e) {
               Alert.alert('Eroare', e instanceof Error ? e.message : 'Nu s-au putut șterge datele');

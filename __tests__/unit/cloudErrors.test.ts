@@ -29,18 +29,16 @@ describe('detectQuotaError', () => {
     'ENOSPC: no space',
     'Error code 640',
     'Out of space',
-  ])('detectează quota error în "%s"', (msg) => {
+  ])('detectează quota error în "%s"', msg => {
     expect(detectQuotaError(new Error(msg))).toBe(true);
   });
 
-  it.each([
-    'Network timeout',
-    'Permission denied',
-    'File not found',
-    '',
-  ])('NU detectează quota error în "%s"', (msg) => {
-    expect(detectQuotaError(new Error(msg))).toBe(false);
-  });
+  it.each(['Network timeout', 'Permission denied', 'File not found', ''])(
+    'NU detectează quota error în "%s"',
+    msg => {
+      expect(detectQuotaError(new Error(msg))).toBe(false);
+    }
+  );
 
   it('handles null și undefined', () => {
     expect(detectQuotaError(null)).toBe(false);

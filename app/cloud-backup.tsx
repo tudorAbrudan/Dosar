@@ -28,6 +28,7 @@ import {
   setupPassword,
   unlockWithPassword,
 } from '@/services/cloudCrypto';
+import { describeIncompleteRestore } from '@/services/cloud/restoreMessage';
 import { CloudRestoreProgress } from '@/components/CloudRestoreProgress';
 import { CloudPasswordModal, type CloudPasswordModalMode } from '@/components/CloudPasswordModal';
 import { QuotaExceededBanner } from '@/components/cloud/QuotaExceededBanner';
@@ -167,7 +168,9 @@ export default function CloudBackupScreen() {
         bytesTotal: 0,
       });
       try {
-        await restoreFromCloud(safeSetRestoreProgress, key);
+        const incomplete = describeIncompleteRestore(
+          await restoreFromCloud(safeSetRestoreProgress, key)
+        );
         safeSetRestoreProgress({
           phase: 'done',
           current: 1,
@@ -177,7 +180,8 @@ export default function CloudBackupScreen() {
         });
         // Restaurarea poate porni sau opri criptarea (preia starea backup-ului).
         setEncryptionEnabledState(await getCloudEncryptionEnabled());
-        Alert.alert('Restaurare', 'Datele au fost restaurate cu succes.');
+        if (incomplete) Alert.alert('Restaurare incompletă', incomplete);
+        else Alert.alert('Restaurare', 'Datele au fost restaurate cu succes.');
         await cloudRefresh();
       } catch (e) {
         // Fără cheie: cere parola. Cu o cheie deja introdusă, eroarea spune de ce nu

@@ -17,7 +17,9 @@
 import { db, generateId } from './db';
 import { assignNextOrder, removeOrder } from './entityOrder';
 import { emit } from './events';
+import { deleteChunksByRecord } from './medicalFts';
 import { getPendingReminders, type ActionableItem } from './documents';
+import { todayIso } from './localDate';
 import { setAiMedicalAllowed } from './settings';
 import type { MedicalRecord, Person } from '@/types';
 
@@ -296,6 +298,7 @@ export async function deleteMedicalRecord(id: string): Promise<void> {
     [id]
   );
   await db.runAsync('DELETE FROM medical_record WHERE id = ?', [id]);
+  await deleteChunksByRecord(id);
   await removeOrder('medical_record', id);
   emit('entities:changed');
   emit('links:changed');
@@ -384,7 +387,7 @@ export interface PendingReminderDoc {
 export async function getDocumentsWithPendingReminders(
   recordId: string
 ): Promise<PendingReminderDoc[]> {
-  const todayIso = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+  const today = todayIso();
 
   const rows = await db.getAllAsync<{
     document_id: string;
@@ -405,7 +408,7 @@ export async function getDocumentsWithPendingReminders(
   for (const r of rows) {
     const items = await getPendingReminders(r.document_id);
     const future = items.filter(
-      i => i.suggested_date_iso !== null && i.suggested_date_iso >= todayIso
+      i => i.suggested_date_iso !== null && i.suggested_date_iso >= today
     );
     if (future.length > 0) {
       result.push({ documentId: r.document_id, items: future });

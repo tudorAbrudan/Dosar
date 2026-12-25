@@ -18,6 +18,7 @@ import {
   STANDARD_DOC_TYPES,
 } from '@/types';
 import { buildClassifierCatalog } from './aiTypeRegistry';
+import { toLocalIso, todayIso } from './localDate';
 
 // ─── Tipuri rezultat ──────────────────────────────────────────────────────────
 
@@ -132,10 +133,10 @@ export function validateFuelAiResponse(parsed: unknown): FuelAiResult {
     const d = new Date(`${p.date}T00:00:00Z`);
     const roundTrip = !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null;
     if (roundTrip === p.date) {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = todayIso();
       const twoYearsAgoDate = new Date();
       twoYearsAgoDate.setFullYear(twoYearsAgoDate.getFullYear() - 2);
-      const twoYearsAgoStr = twoYearsAgoDate.toISOString().slice(0, 10);
+      const twoYearsAgoStr = toLocalIso(twoYearsAgoDate);
       if (p.date <= todayStr && p.date >= twoYearsAgoStr) {
         r.date = p.date;
       }

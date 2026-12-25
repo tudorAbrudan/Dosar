@@ -7,8 +7,9 @@
  */
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { db } from './db';
+import { db, generateId } from './db';
 import { emit } from './events';
+import { computeFileHash } from './fileHash';
 import { sniffFileExtensionAt } from './fileType';
 import { toFileUri } from './fileUtils';
 
@@ -47,10 +48,31 @@ export function replacedSharedFile(
   return previousPath.startsWith(SHARED_DIR) ? previousPath : null;
 }
 
-export async function removeSharedFiles(paths: string[]): Promise<void> {
-  for (const path of paths) {
-    await FileSystem.deleteAsync(toFileUri(path), { idempotent: true }).catch(() => {});
+/**
+ * Paginile dublate de versiunile vechi: pagina proprie, plus copia ei primită după o
+ * editare a celuilalt (ID-ul copiei = numele recordului). Amândouă au același nume pe
+ * server, deci următorul push ar trimite recordul de două ori. O copie cu alt conținut
+ * rămâne, ca pagină separată.
+ */
+export async function repairDuplicatedSharedPages(): Promise<void> {
+  const pairs = await db.getAllAsync<{ id: string; copy: string; own: string }>(
+    `SELECT c.id, c.file_path AS copy, o.file_path AS own
+     FROM document_pages c
+     JOIN document_pages o ON o.document_id = c.document_id
+      AND c.id = o.document_id || '__p__' || o.id`
+  );
+  for (const { id, copy, own } of pairs) {
+    const hash = await computeFileHash(toFileUri(copy));
+    if (hash && hash !== (await computeFileHash(toFileUri(own)))) {
+      await db.runAsync('UPDATE document_pages SET id = ? WHERE id = ?', [generateId(), id]);
+      continue;
+    }
+    await db.runAsync('DELETE FROM document_pages WHERE id = ?', [id]);
+    if (copy !== own && copy.startsWith(SHARED_DIR)) {
+      await FileSystem.deleteAsync(toFileUri(copy), { idempotent: true }).catch(() => {});
+    }
   }
+  if (pairs.length > 0) emit('documents:changed');
 }
 
 /**

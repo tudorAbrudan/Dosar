@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { db, generateId } from './db';
+import { runInTransaction } from './dbTransaction';
 import { toFileUri } from './fileUtils';
 import { computeFileHash } from './fileHash';
 import { onDocumentCreated, onDocumentRenewed } from './reviewPrompt';
@@ -23,6 +24,7 @@ import type {
   EntityType,
 } from '@/types';
 import { ALL_ENTITY_TYPES, MEDICAL_DOC_TYPES, NO_EXPIRY_DOC_TYPES } from '@/types';
+import { toLocalIso, todayIso } from './localDate';
 
 // Detecția de duplicat folosește prefixul OCR normalizat. Sub acest prag în
 // caractere (după normalizare) nu auto-flagăm — header-ele scurte au prea
@@ -370,7 +372,7 @@ export async function getDocumentsWithLinks(): Promise<Document[]> {
 }
 
 export async function applyAutoDelete(): Promise<number> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const rows = await db.getAllAsync<Row>(
     'SELECT * FROM documents WHERE auto_delete IS NOT NULL',
     []
@@ -388,7 +390,7 @@ export async function applyAutoDelete(): Promise<number> {
         const days = parseInt(match[1], 10);
         const deleteAfter = new Date(row.created_at);
         deleteAfter.setDate(deleteAfter.getDate() + days);
-        shouldDelete = deleteAfter.toISOString().slice(0, 10) <= today;
+        shouldDelete = toLocalIso(deleteAfter) <= today;
       }
     }
     if (shouldDelete) {
@@ -464,7 +466,7 @@ export async function setEntityDocumentOrder(
   entityId: string,
   orderedDocumentIds: string[]
 ): Promise<void> {
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(async () => {
     for (let i = 0; i < orderedDocumentIds.length; i++) {
       await db.runAsync(
         `INSERT INTO document_entities (id, document_id, entity_type, entity_id, sort_order)
@@ -725,30 +727,36 @@ export async function deleteDocument(id: string): Promise<void> {
 
   await db.runAsync('DELETE FROM documents WHERE id = ?', [id]);
 
-  if (deletedFilePaths.length > 0) {
-    // Grace-delete în cloud (păstrează copia remote câteva snapshot-uri pentru
-    // recovery); gated pe cloud activ. dequeueFileDelete scoate și rândul din
-    // pending_uploads, deci reconcile-ul nu-l mai re-adaugă.
-    const cloudEnabled = await getCloudBackupEnabled();
-    if (cloudEnabled) {
-      for (const path of deletedFilePaths) {
-        await cloudSync.dequeueFileDelete(path);
-      }
-    }
-    // Ștergere efectivă de pe disc — idempotentă, per fișier, best-effort:
-    // o eroare la un fișier (deja șters, permisiune) NU blochează ștergerea din DB.
-    for (const path of deletedFilePaths) {
-      try {
-        await FileSystem.deleteAsync(toFileUri(path), { idempotent: true });
-      } catch {
-        // fișier deja absent sau inaccesibil — ștergerea din DB rămâne validă
-      }
-    }
-  }
+  await deleteUnreferencedFiles(deletedFilePaths);
 
   emit('documents:changed');
   emit('links:changed');
   pushDocumentToShare(id, 'delete');
+}
+
+/**
+ * Șterge fișierele pe care nu le mai folosește niciun rând. Un import ZIP peste date
+ * modificate creează un al doilea document cu ACEEAȘI cale, iar Home îl propune ca
+ * dublură: ștergerea lui lua și poza originalului.
+ *
+ * Copia din iCloud rămâne câteva snapshot-uri (`dequeueFileDelete` scoate și rândul din
+ * `pending_uploads`, deci reconcile-ul n-o re-urcă). O eroare la un fișier (deja șters,
+ * permisiune) nu blochează restul.
+ */
+export async function deleteUnreferencedFiles(paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  const cloudEnabled = await getCloudBackupEnabled();
+  for (const path of new Set(paths)) {
+    const used = await db.getFirstAsync<{ n: number }>(
+      `SELECT (SELECT COUNT(*) FROM documents WHERE file_path = ?)
+            + (SELECT COUNT(*) FROM document_pages WHERE file_path = ?)
+            + (SELECT COUNT(*) FROM vehicles WHERE photo_uri = ?) AS n`,
+      [path, path, path]
+    );
+    if (used?.n) continue;
+    if (cloudEnabled) await cloudSync.dequeueFileDelete(path);
+    await FileSystem.deleteAsync(toFileUri(path), { idempotent: true }).catch(() => {});
+  }
 }
 
 export interface UpdateDocumentInput {
@@ -768,9 +776,52 @@ export interface UpdateDocumentInput {
   entity_links?: DocumentEntityLink[];
 }
 
+/**
+ * Amprenta fișierului principal. Se recalculează la orice schimbare a lui: partajarea
+ * decide după ea dacă poza mai trebuie trimisă, iar una rămasă veche însemna că la
+ * ceilalți rămânea poza veche.
+ */
+async function mainFileHash(path: string | null | undefined): Promise<string | null> {
+  return path ? computeFileHash(toFileUri(path)) : null;
+}
+
+/**
+ * Atașează un fișier la un document: principal dacă n-are, altfel pagină nouă. Citește
+ * rândul din DB, nu din ecran — la o scanare cu mai multe pagini, documentul din ecran
+ * rămâne cel de dinainte și fiecare pagină o înlocuia pe precedenta.
+ */
+export async function attachFileToDocument(id: string, filePath: string): Promise<void> {
+  const current = await db.getFirstAsync<{ type: DocumentType; file_path: string | null }>(
+    'SELECT type, file_path FROM documents WHERE id = ?',
+    [id]
+  );
+  if (!current) throw new Error('Documentul nu mai există.');
+  if (current.file_path) {
+    await addDocumentPage(id, filePath);
+    return;
+  }
+  await updateDocument(id, { type: current.type, file_path: filePath });
+}
+
+/** Un fișier al documentului a fost rescris pe loc (rotire): copiile lui sunt vechi. */
+export async function documentFileRewritten(id: string, filePath: string): Promise<void> {
+  await db.runAsync('UPDATE documents SET file_hash = ? WHERE id = ? AND file_path = ?', [
+    await mainFileHash(filePath),
+    id,
+    filePath,
+  ]);
+  if (await getCloudBackupEnabled()) {
+    await cloudSync.enqueueFileUpload(filePath);
+    cloudSync.processQueue().catch(() => {
+      /* fire and forget */
+    });
+  }
+  pushDocumentToShare(id, 'upsert');
+}
+
 export async function updateDocument(id: string, input: UpdateDocumentInput): Promise<void> {
-  const prev = await db.getFirstAsync<{ expiry_date: string | null }>(
-    'SELECT expiry_date FROM documents WHERE id = ?',
+  const prev = await db.getFirstAsync<{ expiry_date: string | null; file_path: string | null }>(
+    'SELECT expiry_date, file_path FROM documents WHERE id = ?',
     [id]
   );
   const oldExpiry = prev?.expiry_date ?? null;
@@ -802,6 +853,10 @@ export async function updateDocument(id: string, input: UpdateDocumentInput): Pr
   if ('file_path' in input) {
     sets.push('file_path = ?');
     values.push(input.file_path ?? null);
+    if ((input.file_path ?? null) !== (prev?.file_path ?? null)) {
+      sets.push('file_hash = ?');
+      values.push(await mainFileHash(input.file_path));
+    }
   }
   if ('animal_id' in input) {
     sets.push('animal_id = ?');
@@ -865,36 +920,6 @@ export async function updateDocument(id: string, input: UpdateDocumentInput): Pr
 
   emit('documents:changed');
   pushDocumentToShare(id, 'upsert');
-}
-
-export async function linkDocumentToEntity(
-  id: string,
-  entity: {
-    person_id?: string;
-    property_id?: string;
-    vehicle_id?: string;
-    card_id?: string;
-    animal_id?: string;
-    company_id?: string;
-  }
-): Promise<void> {
-  await db.runAsync(
-    'UPDATE documents SET person_id=?, property_id=?, vehicle_id=?, card_id=?, animal_id=?, company_id=? WHERE id=?',
-    [
-      entity.person_id ?? null,
-      entity.property_id ?? null,
-      entity.vehicle_id ?? null,
-      entity.card_id ?? null,
-      entity.animal_id ?? null,
-      entity.company_id ?? null,
-      id,
-    ]
-  );
-  // Sincronizăm și junction table
-  const links = buildEntityLinksFromInput(entity);
-  await saveEntityLinks(id, links);
-  emit('documents:changed');
-  emit('links:changed');
 }
 
 export async function addEntityLinkToDocument(
@@ -1036,29 +1061,7 @@ export async function removeDocumentPage(pageId: string): Promise<void> {
   );
   await db.runAsync('DELETE FROM document_pages WHERE id = ?', [pageId]);
 
-  const filePath = row?.file_path ?? null;
-  // Fișier încă referit de altă pagină / de un document (date vechi cu coliziune de
-  // nume) → NU îl ștergem de pe disc, altfel cealaltă pagină rămâne fără imagine.
-  const stillReferenced = filePath
-    ? ((
-        await db.getFirstAsync<{ n: number }>(
-          `SELECT (SELECT COUNT(*) FROM document_pages WHERE file_path = ?)
-              + (SELECT COUNT(*) FROM documents WHERE file_path = ?) AS n`,
-          [filePath, filePath]
-        )
-      )?.n ?? 0)
-    : 0;
-  if (filePath && stillReferenced === 0) {
-    const cloudEnabled = await getCloudBackupEnabled();
-    if (cloudEnabled) {
-      await cloudSync.dequeueFileDelete(filePath);
-    }
-    try {
-      await FileSystem.deleteAsync(toFileUri(filePath), { idempotent: true });
-    } catch {
-      // fișier deja absent sau inaccesibil — ștergerea din DB rămâne validă
-    }
-  }
+  if (row?.file_path) await deleteUnreferencedFiles([row.file_path]);
 
   emit('documents:changed');
   if (row?.document_id) {
@@ -1074,15 +1077,24 @@ export async function reorderAllDocumentFiles(
 ): Promise<void> {
   if (orderedFilePaths.length === 0) return;
   const [newMain, ...rest] = orderedFilePaths;
-  await db.runAsync('UPDATE documents SET file_path = ? WHERE id = ?', [newMain, documentId]);
-  await db.runAsync('DELETE FROM document_pages WHERE document_id = ?', [documentId]);
-  for (let i = 0; i < rest.length; i++) {
-    await db.runAsync(
-      'INSERT INTO document_pages (id, document_id, page_order, file_path, created_at) VALUES (?, ?, ?, ?, ?)',
-      [generateId(), documentId, i, rest[i], new Date().toISOString()]
-    );
-  }
+  const hash = await mainFileHash(newMain);
+  // Paginile se șterg și se recreează: întreruptă la mijloc, operația le-ar pierde.
+  await runInTransaction(async () => {
+    await db.runAsync('UPDATE documents SET file_path = ?, file_hash = ? WHERE id = ?', [
+      newMain,
+      hash,
+      documentId,
+    ]);
+    await db.runAsync('DELETE FROM document_pages WHERE document_id = ?', [documentId]);
+    for (let i = 0; i < rest.length; i++) {
+      await db.runAsync(
+        'INSERT INTO document_pages (id, document_id, page_order, file_path, created_at) VALUES (?, ?, ?, ?, ?)',
+        [generateId(), documentId, i, rest[i], new Date().toISOString()]
+      );
+    }
+  });
   emit('documents:changed');
+  pushDocumentToShare(documentId, 'upsert');
 }
 
 /**

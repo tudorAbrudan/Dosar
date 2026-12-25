@@ -35,7 +35,11 @@ import {
 } from './documents';
 import { getAiMedicalAllowed } from './settings';
 import { isMedicalAiConsentValid } from './medicalRecord';
-import { insertObservation, deleteObservationsBySourceDocument } from './medicalObservations';
+import {
+  deleteUncorrectedObservations,
+  insertObservation,
+  listObservationsBySourceDocument,
+} from './medicalObservations';
 import { insertChunks, deleteChunksByDocument, chunkText } from './medicalFts';
 import { generateAiSummary } from './medicalAiSummary';
 
@@ -93,13 +97,15 @@ export interface ValidatedObservation {
 
 export interface LlmResponse {
   observations: RawObservation[];
+  /** false = răspuns tăiat sau fără JSON valid: `observations` are doar ce s-a putut citi. */
+  complete: boolean;
 }
 
 /**
  * Parsează un răspuns LLM care ar trebui să fie JSON cu structura
- * `{"observations": [...]}`. Tolerant la wrapping în ```json``` fence.
- * Returnează `{observations: []}` la orice eroare (nu aruncă) — pipeline-ul
- * tratează empty drept „no_data".
+ * `{"observations": [...]}`. Tolerant la wrapping în ```json``` fence. Nu aruncă: dintr-un
+ * răspuns tăiat la limita de tokeni (buletin lung) păstrează valorile întregi și îl
+ * marchează incomplet.
  */
 export function parseLlmResponse(raw: string): LlmResponse {
   let s = raw.trim();
@@ -113,12 +119,19 @@ export function parseLlmResponse(raw: string): LlmResponse {
       'observations' in obj &&
       Array.isArray((obj as { observations: unknown }).observations)
     ) {
-      return { observations: (obj as LlmResponse).observations };
+      return { observations: (obj as LlmResponse).observations, complete: true };
     }
   } catch {
-    /* swallow */
+    const list = s.match(/"observations"\s*:\s*\[([\s\S]*)\}/)?.[1];
+    try {
+      if (list) {
+        return { observations: JSON.parse(`[${list}}]`) as RawObservation[], complete: false };
+      }
+    } catch {
+      // nici partea de dinainte de tăietură nu e JSON
+    }
   }
-  return { observations: [] };
+  return { observations: [], complete: false };
 }
 
 function isWhitelistText(v: string): boolean {
@@ -257,7 +270,8 @@ export function getSystemPromptForType(docType: DocumentType): string | null {
 // ── Pipeline ─────────────────────────────────────────────────────────────────
 
 const MAX_OCR_LEN = 8000;
-const MAX_TOKENS_RESPONSE = 1500;
+/** Un buletin cu ~60 de analize; 1500 tăia răspunsul pe la a 25-a. Tot 4000 e plafonul proxy-ului. */
+const MAX_TOKENS_RESPONSE = 4000;
 
 export type ExtractionStatus =
   | 'ok'
@@ -273,6 +287,8 @@ export interface ExtractionResult {
   status: ExtractionStatus;
   inserted: number;
   needs_review: number;
+  /** Răspunsul AI s-a oprit la mijloc: sunt doar valorile citite până acolo. */
+  partial?: boolean;
   /** Detalii diagnostice pentru afișare in-app (fără acces la Xcode). */
   debug?: {
     ocr_len: number;
@@ -483,16 +499,23 @@ export async function extractFromDocument(
     console.warn(`[medicalExtractor] doc ${doc.id} — LLM raw response:`, response.slice(0, 400));
   }
 
-  // Idempotent: șterge orice extracție anterioară pentru acest document.
+  // Extracția nouă o înlocuiește pe cea veche doar dacă are ce pune în loc: un răspuns tăiat
+  // sau gol ștergea tot, inclusiv ce corectase userul de mână.
+  const existing = await listObservationsBySourceDocument(documentId);
+  const replace = valid.length > 0 && (parsed.complete || existing.length === 0);
+  if (replace) await deleteUncorrectedObservations(documentId);
   // Observațiile NU sunt indexate în FTS (spec §6.5) — doar chunks-urile de
   // document trebuie curățate. FTS5 e virtual table (fără CASCADE) deci
   // ștergem manual.
-  await deleteObservationsBySourceDocument(documentId);
   await deleteChunksByDocument(documentId);
 
+  const corrected = new Set(
+    existing.filter(o => o.user_corrected).map(o => o.name.trim().toLowerCase())
+  );
   let inserted = 0;
   let needsReview = 0;
-  for (const v of valid) {
+  for (const v of replace ? valid : []) {
+    if (corrected.has(v.name.toLowerCase())) continue;
     const obs = await insertObservation({
       medical_record_id: rec.id,
       source_document_id: documentId,
@@ -563,14 +586,19 @@ export async function extractFromDocument(
   }
 
   return {
-    status: valid.length === 0 ? 'no_data' : 'ok',
+    status: !replace && !parsed.complete ? 'failed' : valid.length === 0 ? 'no_data' : 'ok',
     inserted,
     needs_review: needsReview,
+    partial: !parsed.complete,
     debug: {
       ocr_len: text.length,
       ocr_sample: text.slice(0, 400),
       llm_raw_obs: parsed.observations.length,
-      llm_response_sample: response.slice(0, 300),
+      llm_response_sample: parsed.complete
+        ? response.slice(0, 300)
+        : existing.length > 0
+          ? 'Răspunsul AI a venit incomplet. Valorile extrase anterior au rămas neschimbate.'
+          : 'Răspunsul AI nu a putut fi citit. Încearcă din nou.',
     },
   };
 }

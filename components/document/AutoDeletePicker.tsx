@@ -51,20 +51,10 @@ export function AutoDeletePicker({
           return (
             <Pressable
               key={opt.value ?? 'never'}
-              style={[
-                styles.chip,
-                { borderColor: C.border },
-                active && styles.chipActive,
-              ]}
+              style={[styles.chip, { borderColor: C.border }, active && styles.chipActive]}
               onPress={() => onChange(opt.value)}
             >
-              <Text
-                style={[
-                  styles.chipText,
-                  { color: C.text },
-                  active && styles.chipTextActive,
-                ]}
-              >
+              <Text style={[styles.chipText, { color: C.text }, active && styles.chipTextActive]}>
                 {opt.label}
               </Text>
             </Pressable>

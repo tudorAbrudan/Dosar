@@ -14,6 +14,7 @@ import type { Document, EntityType } from '@/types';
 import { decryptBytes, decryptString, unlockWithParams } from './cloudCrypto';
 import { createCustomType, getCustomTypes } from './customTypes';
 import { db } from './db';
+import { runInTransaction } from './dbTransaction';
 import { uniqueDocFilename } from './documentPageStorage';
 import {
   addDocumentPage,
@@ -122,17 +123,21 @@ const existsIn = async (table: string, id: string): Promise<boolean> =>
 
 /**
  * Unde ajunge pachetul: entitatea cu același ID, altfel cea de care sunt deja legate
- * documentele lui (un pachet anterior pus peste o entitate proprie, cu alt ID).
+ * documentele lui (un pachet anterior pus peste o entitate proprie, cu alt ID). Legătura
+ * singură nu ajunge: certificatul de căsătorie e și al lui Ion, și al Anei, iar pachetul
+ * Anei își punea toate actele la Ion. Trebuie să semene și numele sau numărul.
  */
 async function findTarget(payload: PackagePayload): Promise<string | null> {
   const { type, id } = payload.entity;
   if (await existsIn(shareEntityTable(type)!, id)) return id;
-  for (const doc of payload.documents) {
-    const row = await db.getFirstAsync<{ entity_id: string }>(
-      'SELECT entity_id FROM document_entities WHERE document_id = ? AND entity_type = ? LIMIT 1',
-      [doc.id, type]
-    );
-    if (row) return row.entity_id;
+  for (const candidate of await findSimilar(payload)) {
+    for (const doc of payload.documents) {
+      const linked = await db.getFirstAsync<{ id: string }>(
+        'SELECT id FROM document_entities WHERE document_id = ? AND entity_type = ? AND entity_id = ?',
+        [doc.id, type, candidate.id]
+      );
+      if (linked) return candidate.id;
+    }
   }
   return null;
 }
@@ -269,7 +274,7 @@ async function applyPackage(
   let addedDocuments = 0;
   let updatedDocuments = 0;
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(async () => {
       // Entitatea proprie aleasă de utilizator, sau una legată doar prin documente,
       // își păstrează datele; altfel se creează / actualizează cea din pachet.
       if (entityId === id) await upsertReceivedEntity(type, id, fields);
@@ -348,12 +353,16 @@ async function updateExisting(
       issue_date: doc.issue_date,
       expiry_date: doc.expiry_date,
       note: doc.note,
-      metadata: doc.metadata,
+      metadata: doc.metadata && { ...local.metadata, ...doc.metadata },
+      custom_type_id: await customTypeId(doc),
     }).filter(([, v]) => v !== undefined)
   );
 
-  const same = async (a: string, b: string) =>
-    (await computeFileHash(toFileUri(a))) === (await computeFileHash(toFileUri(b)));
+  // Un fișier care nu poate fi citit n-are amprentă: nu e „identic” cu altul la fel.
+  const same = async (a: string, b: string) => {
+    const hash = await computeFileHash(toFileUri(a));
+    return hash !== null && hash === (await computeFileHash(toFileUri(b)));
+  };
 
   // La întoarcere, același document poate avea fișierele în altă ordine (o pagină
   // devenită principală), deci un fișier identic oriunde în document nu se mai adaugă.

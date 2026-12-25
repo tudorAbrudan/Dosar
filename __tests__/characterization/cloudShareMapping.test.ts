@@ -32,7 +32,6 @@ describe('bundleToPushBundle', () => {
       {
         recordName: 'doc-1',
         fields: { type: 'talon', note: 'x' },
-        cleared: [],
         mainFilePath: 'documents/a.jpg',
         pages: [{ id: 'pg-1', file_path: 'documents/a2.jpg', page_order: 1 }],
       },
@@ -69,7 +68,6 @@ describe('shareableDocToPushRecord — mainFileUnchanged (decizia 5, CKAsset ski
   const doc: ShareableDocumentRecord = {
     recordName: 'doc-1',
     fields: { type: 'talon', note: 'x' },
-    cleared: [],
     mainFilePath: 'documents/a.jpg',
     pages: [{ id: 'pg-1', file_path: 'documents/a2.jpg', page_order: 1 }],
   };

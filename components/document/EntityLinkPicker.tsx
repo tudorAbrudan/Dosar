@@ -87,20 +87,10 @@ export function EntityLinkPicker({
             return (
               <Pressable
                 key={key}
-                style={[
-                  styles.tab,
-                  { borderColor: C.border },
-                  active && styles.tabActive,
-                ]}
+                style={[styles.tab, { borderColor: C.border }, active && styles.tabActive]}
                 onPress={() => onChangeCategory(key)}
               >
-                <Text
-                  style={[
-                    styles.tabText,
-                    { color: C.text },
-                    active && styles.tabTextActive,
-                  ]}
-                >
+                <Text style={[styles.tabText, { color: C.text }, active && styles.tabTextActive]}>
                   {label}
                   {countInCat > 0 ? ` (${countInCat})` : ''}
                 </Text>

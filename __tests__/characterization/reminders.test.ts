@@ -20,27 +20,39 @@ beforeAll(() => {
 
 describe('reminders table schema', () => {
   it('exists with expected columns', async () => {
-    const rows = await db.getAllAsync<{ name: string }>(
-      "PRAGMA table_info(reminders)"
-    );
+    const rows = await db.getAllAsync<{ name: string }>('PRAGMA table_info(reminders)');
     const cols = rows.map(r => r.name);
-    expect(cols).toEqual(expect.arrayContaining([
-      'id', 'source_type', 'document_id',
-      'person_id', 'vehicle_id', 'property_id', 'animal_id', 'card_id',
-      'label', 'reminder_date', 'calendar_event_id',
-      'origin', 'created_at', 'dismissed_at',
-    ]));
+    expect(cols).toEqual(
+      expect.arrayContaining([
+        'id',
+        'source_type',
+        'document_id',
+        'person_id',
+        'vehicle_id',
+        'property_id',
+        'animal_id',
+        'card_id',
+        'label',
+        'reminder_date',
+        'calendar_event_id',
+        'origin',
+        'created_at',
+        'dismissed_at',
+      ])
+    );
   });
 
   it('has index on reminder_date', async () => {
     const rows = await db.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='reminders'"
     );
-    expect(rows.map(r => r.name)).toEqual(expect.arrayContaining([
-      'idx_reminders_date',
-      'idx_reminders_source',
-      'idx_reminders_document',
-    ]));
+    expect(rows.map(r => r.name)).toEqual(
+      expect.arrayContaining([
+        'idx_reminders_date',
+        'idx_reminders_source',
+        'idx_reminders_document',
+      ])
+    );
   });
 });
 
@@ -49,13 +61,20 @@ describe('listActiveReminders visibility', () => {
     await db.runAsync('DELETE FROM reminders');
     await db.runAsync('DELETE FROM medical_record');
     // Re-seed parent rows for FK
-    await db.runAsync(`INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z'), ('doc-2', 'rca', '2026-01-01T00:00:00Z')`);
-    await db.runAsync(`INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z'), ('doc-2', 'rca', '2026-01-01T00:00:00Z')`
+    );
+    await db.runAsync(
+      `INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`
+    );
   });
 
   it('hides medical_ai reminders when no medical_record exists', async () => {
     await remindersService.createMedicalReminder({
-      documentId: 'doc-1', personId: 'p-1', label: 'X', reminderDate: '2026-06-01',
+      documentId: 'doc-1',
+      personId: 'p-1',
+      label: 'X',
+      reminderDate: '2026-06-01',
     });
     await db.runAsync(
       `INSERT INTO reminders (id, source_type, document_id, label, reminder_date, origin, created_at)
@@ -73,7 +92,10 @@ describe('listActiveReminders visibility', () => {
        VALUES ('mr-1', 'p-1', 'Tudor', 'key-ref-1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     );
     await remindersService.createMedicalReminder({
-      documentId: 'doc-1', personId: 'p-1', label: 'X', reminderDate: '2026-06-01',
+      documentId: 'doc-1',
+      personId: 'p-1',
+      label: 'X',
+      reminderDate: '2026-06-01',
     });
 
     const list = await remindersService.listActiveReminders();
@@ -105,8 +127,12 @@ describe('dismissReminder', () => {
   beforeEach(async () => {
     await db.runAsync('DELETE FROM reminders');
     await db.runAsync('DELETE FROM medical_record');
-    await db.runAsync(`INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z')`);
-    await db.runAsync(`INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z')`
+    );
+    await db.runAsync(
+      `INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`
+    );
   });
 
   it('sets dismissed_at and keeps the row', async () => {
@@ -115,13 +141,17 @@ describe('dismissReminder', () => {
        VALUES ('mr-1', 'p-1', 'Tudor', 'key-ref-1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     );
     const r = await remindersService.createMedicalReminder({
-      documentId: 'doc-1', personId: 'p-1', label: 'X', reminderDate: '2026-06-01',
+      documentId: 'doc-1',
+      personId: 'p-1',
+      label: 'X',
+      reminderDate: '2026-06-01',
     });
 
     await remindersService.dismissReminder(r.id);
 
     const all = await db.getAllAsync<{ dismissed_at: string | null }>(
-      'SELECT dismissed_at FROM reminders WHERE id = ?', [r.id]
+      'SELECT dismissed_at FROM reminders WHERE id = ?',
+      [r.id]
     );
     expect(all).toHaveLength(1);
     expect(all[0].dismissed_at).not.toBeNull();
@@ -142,7 +172,6 @@ describe('createMedicalReminder + getRemindersForDocument', () => {
       `INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('person-1', 'Test Person', '2026-01-01T00:00:00.000Z')`
     );
   });
-
 
   it('creates a medical_ai reminder and reads it back', async () => {
     const created = await remindersService.createMedicalReminder({
@@ -168,21 +197,30 @@ describe('syncDocumentExpiryReminder', () => {
   beforeEach(async () => {
     await db.runAsync('DELETE FROM reminders');
     await db.runAsync('DELETE FROM medical_record');
-    await db.runAsync(`INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'rca', '2026-01-01T00:00:00Z')`);
-    await db.runAsync(`INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`);
-    await db.runAsync(`INSERT OR IGNORE INTO vehicles (id, name, created_at) VALUES ('v-1', 'Mașina', '2026-01-01T00:00:00Z')`);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'rca', '2026-01-01T00:00:00Z')`
+    );
+    await db.runAsync(
+      `INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`
+    );
+    await db.runAsync(
+      `INSERT OR IGNORE INTO vehicles (id, name, created_at) VALUES ('v-1', 'Mașina', '2026-01-01T00:00:00Z')`
+    );
   });
 
   it('inserts a new derived reminder if none exists', async () => {
     const doc = {
-      id: 'doc-1', type: 'rca', expiry_date: '2026-09-10',
-      vehicle_id: 'v-1', created_at: '2026-01-01T00:00:00Z',
+      id: 'doc-1',
+      type: 'rca',
+      expiry_date: '2026-09-10',
+      vehicle_id: 'v-1',
+      created_at: '2026-01-01T00:00:00Z',
     } as any;
     await remindersService.syncDocumentExpiryReminder(doc);
 
-    const all = await db.getAllAsync<any>(
-      'SELECT * FROM reminders WHERE document_id = ?', ['doc-1']
-    );
+    const all = await db.getAllAsync<any>('SELECT * FROM reminders WHERE document_id = ?', [
+      'doc-1',
+    ]);
     expect(all).toHaveLength(1);
     expect(all[0].source_type).toBe('document_expiry');
     expect(all[0].origin).toBe('derived');
@@ -193,16 +231,19 @@ describe('syncDocumentExpiryReminder', () => {
 
   it('updates existing derived reminder if date changes', async () => {
     const doc = {
-      id: 'doc-1', type: 'rca', expiry_date: '2026-09-10',
-      vehicle_id: 'v-1', created_at: '2026-01-01T00:00:00Z',
+      id: 'doc-1',
+      type: 'rca',
+      expiry_date: '2026-09-10',
+      vehicle_id: 'v-1',
+      created_at: '2026-01-01T00:00:00Z',
     } as any;
     await remindersService.syncDocumentExpiryReminder(doc);
     doc.expiry_date = '2026-12-31';
     await remindersService.syncDocumentExpiryReminder(doc);
 
-    const all = await db.getAllAsync<any>(
-      'SELECT * FROM reminders WHERE document_id = ?', ['doc-1']
-    );
+    const all = await db.getAllAsync<any>('SELECT * FROM reminders WHERE document_id = ?', [
+      'doc-1',
+    ]);
     expect(all).toHaveLength(1);
     expect(all[0].reminder_date).toBe('2026-12-31');
   });
@@ -214,16 +255,23 @@ describe('syncDocumentExpiryReminder', () => {
        VALUES ('mr-1', 'p-1', 'Tudor', 'key', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     );
     await remindersService.createMedicalReminder({
-      documentId: 'doc-1', personId: 'p-1', label: 'Control', reminderDate: '2026-07-01',
+      documentId: 'doc-1',
+      personId: 'p-1',
+      label: 'Control',
+      reminderDate: '2026-07-01',
     });
     const doc = {
-      id: 'doc-1', type: 'analize', expiry_date: '2026-09-10',
-      person_id: 'p-1', created_at: '2026-01-01T00:00:00Z',
+      id: 'doc-1',
+      type: 'analize',
+      expiry_date: '2026-09-10',
+      person_id: 'p-1',
+      created_at: '2026-01-01T00:00:00Z',
     } as any;
     await remindersService.syncDocumentExpiryReminder(doc);
 
     const all = await db.getAllAsync<any>(
-      'SELECT * FROM reminders WHERE document_id = ? ORDER BY source_type', ['doc-1']
+      'SELECT * FROM reminders WHERE document_id = ? ORDER BY source_type',
+      ['doc-1']
     );
     expect(all).toHaveLength(2);
     expect(all.map((r: any) => r.source_type).sort()).toEqual(['document_expiry', 'medical_ai']);
@@ -234,8 +282,12 @@ describe('removeDocumentExpiryReminder', () => {
   beforeEach(async () => {
     await db.runAsync('DELETE FROM reminders');
     await db.runAsync('DELETE FROM medical_record');
-    await db.runAsync(`INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z')`);
-    await db.runAsync(`INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z')`
+    );
+    await db.runAsync(
+      `INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`
+    );
   });
 
   it('deletes only the derived row, not medical_ai', async () => {
@@ -244,19 +296,25 @@ describe('removeDocumentExpiryReminder', () => {
        VALUES ('mr-1', 'p-1', 'Tudor', 'key', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     );
     await remindersService.createMedicalReminder({
-      documentId: 'doc-1', personId: 'p-1', label: 'Control', reminderDate: '2026-07-01',
+      documentId: 'doc-1',
+      personId: 'p-1',
+      label: 'Control',
+      reminderDate: '2026-07-01',
     });
     const doc = {
-      id: 'doc-1', type: 'analize', expiry_date: '2026-09-10',
-      person_id: 'p-1', created_at: '2026-01-01T00:00:00Z',
+      id: 'doc-1',
+      type: 'analize',
+      expiry_date: '2026-09-10',
+      person_id: 'p-1',
+      created_at: '2026-01-01T00:00:00Z',
     } as any;
     await remindersService.syncDocumentExpiryReminder(doc);
 
     await remindersService.removeDocumentExpiryReminder('doc-1');
 
-    const all = await db.getAllAsync<any>(
-      'SELECT * FROM reminders WHERE document_id = ?', ['doc-1']
-    );
+    const all = await db.getAllAsync<any>('SELECT * FROM reminders WHERE document_id = ?', [
+      'doc-1',
+    ]);
     expect(all).toHaveLength(1);
     expect(all[0].source_type).toBe('medical_ai');
   });
@@ -266,8 +324,12 @@ describe('deleteRemindersByDocument', () => {
   beforeEach(async () => {
     await db.runAsync('DELETE FROM reminders');
     await db.runAsync('DELETE FROM medical_record');
-    await db.runAsync(`INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z')`);
-    await db.runAsync(`INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO documents (id, type, created_at) VALUES ('doc-1', 'analize', '2026-01-01T00:00:00Z')`
+    );
+    await db.runAsync(
+      `INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`
+    );
   });
 
   it('deletes all reminders for a document including medical_ai and derived expiry', async () => {
@@ -277,26 +339,32 @@ describe('deleteRemindersByDocument', () => {
     );
     // Seed medical_ai reminder
     await remindersService.createMedicalReminder({
-      documentId: 'doc-1', personId: 'p-1', label: 'Control analize', reminderDate: '2026-07-01',
+      documentId: 'doc-1',
+      personId: 'p-1',
+      label: 'Control analize',
+      reminderDate: '2026-07-01',
     });
     // Seed derived expiry reminder via syncDocumentExpiryReminder
     const doc = {
-      id: 'doc-1', type: 'analize', expiry_date: '2026-09-10',
-      person_id: 'p-1', created_at: '2026-01-01T00:00:00Z',
+      id: 'doc-1',
+      type: 'analize',
+      expiry_date: '2026-09-10',
+      person_id: 'p-1',
+      created_at: '2026-01-01T00:00:00Z',
     } as any;
     await remindersService.syncDocumentExpiryReminder(doc);
 
     // Verify 2 rows before delete
-    const before = await db.getAllAsync<any>(
-      'SELECT * FROM reminders WHERE document_id = ?', ['doc-1']
-    );
+    const before = await db.getAllAsync<any>('SELECT * FROM reminders WHERE document_id = ?', [
+      'doc-1',
+    ]);
     expect(before).toHaveLength(2);
 
     await remindersService.deleteRemindersByDocument('doc-1');
 
-    const after = await db.getAllAsync<any>(
-      'SELECT * FROM reminders WHERE document_id = ?', ['doc-1']
-    );
+    const after = await db.getAllAsync<any>('SELECT * FROM reminders WHERE document_id = ?', [
+      'doc-1',
+    ]);
     expect(after).toHaveLength(0);
   });
 });
@@ -306,8 +374,12 @@ describe('documents.ts ↔ reminders sync', () => {
     await db.runAsync('DELETE FROM reminders');
     await db.runAsync('DELETE FROM documents');
     await db.runAsync('DELETE FROM medical_record');
-    await db.runAsync(`INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`);
-    await db.runAsync(`INSERT OR IGNORE INTO vehicles (id, name, created_at) VALUES ('v-1', 'Mașina', '2026-01-01T00:00:00Z')`);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO persons (id, name, created_at) VALUES ('p-1', 'Tudor', '2026-01-01T00:00:00Z')`
+    );
+    await db.runAsync(
+      `INSERT OR IGNORE INTO vehicles (id, name, created_at) VALUES ('v-1', 'Mașina', '2026-01-01T00:00:00Z')`
+    );
   });
 
   it('creates a derived reminder when a document with expiry_date is created', async () => {
@@ -329,32 +401,39 @@ describe('documents.ts ↔ reminders sync', () => {
       type: 'altul' as any,
       note: 'Nimic',
     });
-    const all = await db.getAllAsync<any>(
-      `SELECT * FROM reminders WHERE document_id = ?`, [doc.id]
-    );
+    const all = await db.getAllAsync<any>(`SELECT * FROM reminders WHERE document_id = ?`, [
+      doc.id,
+    ]);
     expect(all).toHaveLength(0);
   });
 
   it('updates derived reminder when expiry_date changes', async () => {
     const doc = await documentsService.createDocument({
-      type: 'rca' as any, expiry_date: '2026-09-10', vehicle_id: 'v-1',
+      type: 'rca' as any,
+      expiry_date: '2026-09-10',
+      vehicle_id: 'v-1',
     });
-    await documentsService.updateDocument(doc.id, { type: 'rca' as any, expiry_date: '2026-12-31' });
-    const all = await db.getAllAsync<any>(
-      `SELECT * FROM reminders WHERE document_id = ?`, [doc.id]
-    );
+    await documentsService.updateDocument(doc.id, {
+      type: 'rca' as any,
+      expiry_date: '2026-12-31',
+    });
+    const all = await db.getAllAsync<any>(`SELECT * FROM reminders WHERE document_id = ?`, [
+      doc.id,
+    ]);
     expect(all).toHaveLength(1);
     expect(all[0].reminder_date).toBe('2026-12-31');
   });
 
   it('removes derived reminder when expiry_date is cleared', async () => {
     const doc = await documentsService.createDocument({
-      type: 'rca' as any, expiry_date: '2026-09-10', vehicle_id: 'v-1',
+      type: 'rca' as any,
+      expiry_date: '2026-09-10',
+      vehicle_id: 'v-1',
     });
     await documentsService.updateDocument(doc.id, { type: 'rca' as any, expiry_date: undefined });
-    const all = await db.getAllAsync<any>(
-      `SELECT * FROM reminders WHERE document_id = ?`, [doc.id]
-    );
+    const all = await db.getAllAsync<any>(`SELECT * FROM reminders WHERE document_id = ?`, [
+      doc.id,
+    ]);
     expect(all).toHaveLength(0);
   });
 
@@ -364,15 +443,20 @@ describe('documents.ts ↔ reminders sync', () => {
        VALUES ('mr-1', 'p-1', 'Tudor', 'key', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     );
     const doc = await documentsService.createDocument({
-      type: 'analize' as any, expiry_date: '2026-09-10', person_id: 'p-1',
+      type: 'analize' as any,
+      expiry_date: '2026-09-10',
+      person_id: 'p-1',
     });
     await remindersService.createMedicalReminder({
-      documentId: doc.id, personId: 'p-1', label: 'Control', reminderDate: '2026-07-01',
+      documentId: doc.id,
+      personId: 'p-1',
+      label: 'Control',
+      reminderDate: '2026-07-01',
     });
     await documentsService.deleteDocument(doc.id);
-    const all = await db.getAllAsync<any>(
-      `SELECT * FROM reminders WHERE document_id = ?`, [doc.id]
-    );
+    const all = await db.getAllAsync<any>(`SELECT * FROM reminders WHERE document_id = ?`, [
+      doc.id,
+    ]);
     expect(all).toHaveLength(0);
   });
 });
@@ -384,7 +468,9 @@ describe('backfillDocumentExpiryReminders', () => {
   });
 
   it('creates derived reminders for documents with expiry_date', async () => {
-    await db.runAsync(`INSERT OR IGNORE INTO vehicles (id, name, created_at) VALUES ('v1', 'Mașina', '2026-01-01T00:00:00Z')`);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO vehicles (id, name, created_at) VALUES ('v1', 'Mașina', '2026-01-01T00:00:00Z')`
+    );
     await db.runAsync(
       `INSERT INTO documents (id, type, expiry_date, vehicle_id, created_at)
        VALUES ('d1', 'rca', '2026-09-10', 'v1', '2026-01-01T00:00:00Z'),
@@ -411,9 +497,7 @@ describe('backfillDocumentExpiryReminders', () => {
     const count = await remindersService.backfillDocumentExpiryReminders();
     expect(count).toBe(0);
 
-    const all = await db.getAllAsync<any>(
-      `SELECT * FROM reminders WHERE document_id = 'd1'`
-    );
+    const all = await db.getAllAsync<any>(`SELECT * FROM reminders WHERE document_id = 'd1'`);
     expect(all).toHaveLength(1);
   });
 });

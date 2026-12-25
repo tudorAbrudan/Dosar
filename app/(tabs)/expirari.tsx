@@ -16,6 +16,8 @@ import Colors from '@/constants/Colors';
 import { statusColors } from '@/theme/colors';
 import { iconColors } from '@/theme/iconColors';
 import { useReminders } from '@/hooks/useReminders';
+import { STALE_EXPIRED_DAYS } from '@/services/expiry';
+import { addDaysIso, todayIso } from '@/services/localDate';
 import { ReminderCard } from '@/components/reminders/ReminderCard';
 import type { Reminder } from '@/types';
 
@@ -38,19 +40,17 @@ export default function ExpirariScreen() {
     }, [])
   );
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayIso = today.toISOString().split('T')[0];
-  const thirtyDaysAgo = new Date(today.getTime() - 30 * 86400000).toISOString().split('T')[0];
+  const today = todayIso();
+  const thirtyDaysAgo = addDaysIso(today, -STALE_EXPIRED_DAYS);
 
   // Expirate recent (în ultimele 30 de zile)
   const expirate = reminders
-    .filter(r => r.reminder_date < todayIso && r.reminder_date >= thirtyDaysAgo)
+    .filter(r => r.reminder_date < today && r.reminder_date >= thirtyDaysAgo)
     .sort((a, b) => a.reminder_date.localeCompare(b.reminder_date));
 
   // Viitoare (de azi în colo)
   const viitoare = reminders
-    .filter(r => r.reminder_date >= todayIso)
+    .filter(r => r.reminder_date >= today)
     .sort((a, b) => a.reminder_date.localeCompare(b.reminder_date));
 
   // Expirate de mult (>30 zile de la expirare): ascunse by default
@@ -103,10 +103,7 @@ export default function ExpirariScreen() {
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          total === 0 && styles.scrollContentEmpty,
-        ]}
+        contentContainerStyle={[styles.scrollContent, total === 0 && styles.scrollContentEmpty]}
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={refresh} tintColor={C.primary} />
         }
@@ -121,9 +118,7 @@ export default function ExpirariScreen() {
               color={C.textSecondary}
               style={styles.emptyIcon}
             />
-            <RNText style={[styles.emptyTitle, { color: C.text }]}>
-              Nimic nu urmează
-            </RNText>
+            <RNText style={[styles.emptyTitle, { color: C.text }]}>Nimic nu urmează</RNText>
             <RNText style={[styles.emptySub, { color: C.textSecondary }]}>
               Remindere și date de expirare vor apărea aici.
             </RNText>
@@ -175,9 +170,8 @@ export default function ExpirariScreen() {
                   Expirate de peste 30 zile
                 </RNText>
                 <RNText style={[styles.staleSub, { color: C.textSecondary }]}>
-                  {expirateDeMult.length}{' '}
-                  {expirateDeMult.length === 1 ? 'reminder' : 'remindere'} · arhivate din lista de
-                  atenție
+                  {expirateDeMult.length} {expirateDeMult.length === 1 ? 'reminder' : 'remindere'} ·
+                  arhivate din lista de atenție
                 </RNText>
               </RNView>
               <Ionicons

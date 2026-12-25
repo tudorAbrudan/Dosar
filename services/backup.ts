@@ -17,6 +17,7 @@ import * as fuel from './fuel';
 import * as maintenance from './maintenance';
 import * as serviceProviders from './serviceProviders';
 import { getCustomTypes, createCustomType } from './customTypes';
+import { runInTransaction } from './dbTransaction';
 import { safeImportPath, toFileUri } from './fileUtils';
 import { addVehiclePhotos, buildEntityFileMap, type EntityNameMaps } from './fileOrganization';
 import { readFileBytes, withZipFile, writeFileBytes, writeZipFile } from './zipFile';
@@ -28,6 +29,7 @@ import { resetShareStateAfterWipe } from './shareRegistryReset';
 import { db, generateId } from './db';
 import { createRestoreIdAllocator, isIdTakenForImport, rememberId } from './restoreIds';
 import { emit } from './events';
+import { todayIso } from './localDate';
 import { pickDocument, shareFile } from './pickers';
 
 /**
@@ -149,7 +151,7 @@ export async function exportBackup(): Promise<void> {
     reminders,
   };
 
-  const date = new Date().toISOString().slice(0, 10);
+  const date = todayIso();
   const path = `${FileSystem.cacheDirectory}acte_backup_${date}.zip`;
 
   // Fișier cu fișier, direct pe disc: vârful de memorie e cel mai mare document, nu arhiva.
@@ -240,7 +242,7 @@ export async function applyManifest(
       await waitForShareSyncIdle();
     }
     let result!: ImportResult;
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(async () => {
       if (options.wipeFirst) {
         await wipeUserData();
       }
@@ -291,6 +293,37 @@ function isSameDocument(
     const mapped = oldId ? entityIdMaps.get(type)?.get(oldId) : undefined;
     return (existing[column] ?? null) === (mapped ?? null);
   });
+}
+
+/** Coloanele profilului medical (datele de urgență) dintr-un dosar. */
+const MEDICAL_PROFILE_COLUMNS = [
+  'blood_group',
+  'allergies',
+  'emergency_contact_name',
+  'emergency_contact_phone',
+  'current_medications',
+  'chronic_conditions',
+  'medical_devices',
+  'pregnancy_status',
+  'height_cm',
+  'weight_kg',
+  'family_doctor_name',
+  'family_doctor_phone',
+  'health_insurance',
+  'organ_donor',
+  'tetanus_vaccine_date',
+  'medical_directives',
+  'emergency_notes',
+] as const;
+
+/** Completează doar câmpurile goale ale unui dosar care există deja pe telefon. */
+async function fillMedicalProfile(id: string, from: Record<string, unknown>): Promise<void> {
+  await db.runAsync(
+    `UPDATE medical_record
+     SET ${MEDICAL_PROFILE_COLUMNS.map(c => `${c} = COALESCE(NULLIF(${c}, ''), ?)`).join(', ')}
+     WHERE id = ?`,
+    [...MEDICAL_PROFILE_COLUMNS.map(c => (from[c] as string | null) ?? null), id]
+  );
 }
 
 async function applyManifestBody(
@@ -913,8 +946,21 @@ async function applyManifestBody(
   // Dosarele își păstrează id-ul (recordIdMap = identitate) dar person_id trebuie
   // remapat: la import o persoană poate primi un id nou (al ei era ocupat), iar fără remap
   // getMedicalRecordByPersonId(noulPersonId) întoarce null → dosarul devine invizibil.
+  //
+  // Un dosar care există deja pe telefon (același ID sau aceeași persoană) primește doar
+  // câmpurile pe care nu le are: importul „adaugă doar ce lipsește”. Suprascris, un
+  // backup vechi golea alergiile și medicația și readucea un acord AI retras.
   for (const r of (payload.medicalRecords as AnyRecord[]) ?? []) {
     try {
+      const same = await db.getFirstAsync<{ id: string }>(
+        'SELECT id FROM medical_record WHERE id = ?',
+        [r.id as string]
+      );
+      if (same) {
+        await fillMedicalProfile(same.id, r);
+        recordIdMap.set(same.id, same.id);
+        continue;
+      }
       const oldPersonId = r.person_id as string;
       let newPersonId = personMap.get(oldPersonId) ?? oldPersonId;
       // Persoana dosarului poate lipsi din manifest (restore pe cod vechi, 2026-09-24).
@@ -941,48 +987,20 @@ async function applyManifestBody(
             })
           ).id;
       }
-      // UPSERT (nu INSERT OR REPLACE): cu FK ON, REPLACE = DELETE + INSERT, iar
-      // DELETE-ul ar cascada pe medical_observations/threads/messages/shares. La
-      // import ADITIV peste un dosar existent (același id) asta ar șterge copiii
-      // deja în DB (ex. observații adăugate după backup). `ON CONFLICT(id) DO UPDATE`
-      // actualizează rândul in-place, fără DELETE → copiii NU se pierd. La restore
-      // (wipeFirst) DB e gol → niciun conflict → comportament identic cu INSERT.
-      // Un conflict pe UNIQUE(person_id) cu alt id aruncă → prinsă mai jos → dosarul
-      // din backup e sărit, cel existent rămâne intact (nu suprascriem date existente).
+      const mine = await db.getFirstAsync<{ id: string }>(
+        'SELECT id FROM medical_record WHERE person_id = ?',
+        [newPersonId]
+      );
+      if (mine) {
+        await fillMedicalProfile(mine.id, r);
+        recordIdMap.set(r.id as string, mine.id);
+        continue;
+      }
       await db.runAsync(
         `INSERT INTO medical_record
           (id, person_id, name, ai_consent_at, ai_consent_version, encryption_key_ref,
-           blood_group, allergies, emergency_contact_name, emergency_contact_phone,
-           current_medications, chronic_conditions, medical_devices, pregnancy_status,
-           height_cm, weight_kg, family_doctor_name, family_doctor_phone, health_insurance,
-           organ_donor, tetanus_vaccine_date, medical_directives, emergency_notes,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           person_id = excluded.person_id,
-           name = excluded.name,
-           ai_consent_at = excluded.ai_consent_at,
-           ai_consent_version = excluded.ai_consent_version,
-           encryption_key_ref = excluded.encryption_key_ref,
-           blood_group = excluded.blood_group,
-           allergies = excluded.allergies,
-           emergency_contact_name = excluded.emergency_contact_name,
-           emergency_contact_phone = excluded.emergency_contact_phone,
-           current_medications = excluded.current_medications,
-           chronic_conditions = excluded.chronic_conditions,
-           medical_devices = excluded.medical_devices,
-           pregnancy_status = excluded.pregnancy_status,
-           height_cm = excluded.height_cm,
-           weight_kg = excluded.weight_kg,
-           family_doctor_name = excluded.family_doctor_name,
-           family_doctor_phone = excluded.family_doctor_phone,
-           health_insurance = excluded.health_insurance,
-           organ_donor = excluded.organ_donor,
-           tetanus_vaccine_date = excluded.tetanus_vaccine_date,
-           medical_directives = excluded.medical_directives,
-           emergency_notes = excluded.emergency_notes,
-           created_at = excluded.created_at,
-           updated_at = excluded.updated_at`,
+           ${MEDICAL_PROFILE_COLUMNS.join(', ')}, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ${MEDICAL_PROFILE_COLUMNS.map(() => '?').join(', ')}, ?, ?)`,
         [
           r.id as string,
           newPersonId,
@@ -990,23 +1008,7 @@ async function applyManifestBody(
           (r.ai_consent_at as string | null) ?? null,
           (r.ai_consent_version as number | null) ?? 1,
           r.encryption_key_ref as string,
-          (r.blood_group as string | null) ?? null,
-          (r.allergies as string | null) ?? null,
-          (r.emergency_contact_name as string | null) ?? null,
-          (r.emergency_contact_phone as string | null) ?? null,
-          (r.current_medications as string | null) ?? null,
-          (r.chronic_conditions as string | null) ?? null,
-          (r.medical_devices as string | null) ?? null,
-          (r.pregnancy_status as string | null) ?? null,
-          (r.height_cm as string | null) ?? null,
-          (r.weight_kg as string | null) ?? null,
-          (r.family_doctor_name as string | null) ?? null,
-          (r.family_doctor_phone as string | null) ?? null,
-          (r.health_insurance as string | null) ?? null,
-          (r.organ_donor as string | null) ?? null,
-          (r.tetanus_vaccine_date as string | null) ?? null,
-          (r.medical_directives as string | null) ?? null,
-          (r.emergency_notes as string | null) ?? null,
+          ...MEDICAL_PROFILE_COLUMNS.map(c => (r[c] as string | null) ?? null),
           r.created_at as string,
           r.updated_at as string,
         ]
@@ -1016,6 +1018,8 @@ async function applyManifestBody(
       errors.push(`Dosar medical: ${e instanceof Error ? e.message : 'eroare'}`);
     }
   }
+  const localRecordId = (row: AnyRecord) =>
+    recordIdMap.get(row.medical_record_id as string) ?? (row.medical_record_id as string);
   for (const o of (payload.medicalObservations as AnyRecord[]) ?? []) {
     try {
       // source_document_id → remap prin docIdMap; dacă documentul sursă nu a fost
@@ -1024,14 +1028,15 @@ async function applyManifestBody(
       const oldSrc = (o.source_document_id as string | null) ?? null;
       const newSrc = oldSrc ? (docIdMap.get(oldSrc) ?? null) : null;
       await db.runAsync(
-        `INSERT OR REPLACE INTO medical_observations
+        `INSERT INTO medical_observations
           (id, medical_record_id, source_document_id, name, value, unit,
            ref_min, ref_max, observed_at, category, confidence, needs_review,
            user_corrected, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO NOTHING`,
         [
           o.id as string,
-          o.medical_record_id as string,
+          localRecordId(o),
           newSrc,
           (o.name as string | null) ?? '[indisponibil]',
           (o.value as string | null) ?? null,
@@ -1053,22 +1058,14 @@ async function applyManifestBody(
   }
   for (const t of (payload.medicalChatThreads as AnyRecord[]) ?? []) {
     try {
-      // UPSERT (nu INSERT OR REPLACE): thread-ul e părinte pentru medical_chat_messages
-      // (FK ON DELETE CASCADE). Cu FK ON, REPLACE ar șterge mesajele existente la
-      // import aditiv peste un thread cu același id. `ON CONFLICT(id) DO UPDATE`
-      // actualizează in-place → mesajele NU se pierd.
       await db.runAsync(
         `INSERT INTO medical_chat_threads
           (id, medical_record_id, title, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           medical_record_id = excluded.medical_record_id,
-           title = excluded.title,
-           created_at = excluded.created_at,
-           updated_at = excluded.updated_at`,
+         ON CONFLICT(id) DO NOTHING`,
         [
           t.id as string,
-          t.medical_record_id as string,
+          localRecordId(t),
           t.title as string,
           t.created_at as string,
           t.updated_at as string,
@@ -1081,9 +1078,10 @@ async function applyManifestBody(
   for (const m of (payload.medicalChatMessages as AnyRecord[]) ?? []) {
     try {
       await db.runAsync(
-        `INSERT OR REPLACE INTO medical_chat_messages
+        `INSERT INTO medical_chat_messages
           (id, thread_id, role, content, citations_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO NOTHING`,
         [
           m.id as string,
           m.thread_id as string,
@@ -1108,9 +1106,10 @@ async function applyManifestBody(
         continue;
       }
       await db.runAsync(
-        `INSERT OR REPLACE INTO medical_document_summaries
+        `INSERT INTO medical_document_summaries
           (document_id, summary, generated_at, model_used)
-         VALUES (?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(document_id) DO NOTHING`,
         [
           newDocId,
           s.summary as string,
@@ -1125,12 +1124,13 @@ async function applyManifestBody(
   for (const sh of (payload.medicalShares as AnyRecord[]) ?? []) {
     try {
       await db.runAsync(
-        `INSERT OR REPLACE INTO medical_shares
+        `INSERT INTO medical_shares
           (id, medical_record_id, created_at, expires_at, size_bytes, doc_count, obs_count, revoked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO NOTHING`,
         [
           sh.id as string,
-          sh.medical_record_id as string,
+          localRecordId(sh),
           sh.created_at as string,
           sh.expires_at as string,
           sh.size_bytes as number,
@@ -1211,6 +1211,7 @@ async function applyManifestBody(
   // pentru un `document_expiry` pe același document ACTUALIZĂM rândul auto-creat
   // (păstrând dismissed_at din backup) în loc să inserăm un duplicat. Reminderele al
   // căror document sursă nu mai există sunt sărite (altfel orfani nenavigabili).
+  const localDocIds = new Set(existingDocuments.map(d => d.id));
   if (Array.isArray(payload.reminders)) {
     for (const r of payload.reminders as AnyRecord[]) {
       try {
@@ -1249,6 +1250,9 @@ async function applyManifestBody(
           );
           existingReminderId = existing?.id ?? null;
         }
+        // Documentul era deja pe telefon: reminderul lui (amânat, pus în calendar) e mai
+        // nou decât cel din backup.
+        if (existingReminderId && localDocIds.has(newDocId!)) continue;
 
         if (existingReminderId) {
           await db.runAsync(
@@ -1270,10 +1274,11 @@ async function applyManifestBody(
           );
         } else {
           await db.runAsync(
-            `INSERT OR REPLACE INTO reminders (
+            `INSERT INTO reminders (
                id, source_type, document_id, person_id, vehicle_id, property_id, animal_id, card_id,
                label, reminder_date, calendar_event_id, origin, created_at, dismissed_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING`,
             [
               r.id as string,
               sourceType,
@@ -1328,7 +1333,7 @@ export async function deleteAllUserData(): Promise<void> {
   const endImport = beginImport({ restore: true });
   try {
     await waitForShareSyncIdle();
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(async () => {
       await wipeUserData();
       await db.runAsync('DELETE FROM pending_uploads');
       await resetShareStateAfterWipe();
@@ -1444,6 +1449,7 @@ export async function importBackup(): Promise<ImportResult> {
         const dest = safeImportPath(relativePath);
         if (!dest) continue;
         try {
+          if ((await FileSystem.getInfoAsync(toFileUri(dest))).exists) continue;
           await FileSystem.writeAsStringAsync(toFileUri(dest), base64, {
             encoding: FileSystem.EncodingType.Base64,
           });

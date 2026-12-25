@@ -4,6 +4,7 @@
  * Read-only — nu scrie nimic.
  */
 import type { Document, DocumentType } from '@/types';
+import { todayIso } from './localDate';
 import { buildVehicleLegalStatus, type LegalObligation } from './vehicleStatus';
 
 /** Tipuri repetabile pentru care suprapunerea e relevantă. */
@@ -27,7 +28,7 @@ export function findOverlappingDoc(
   candidate: OverlapCandidate
 ): Document | null {
   if (!OVERLAP_TYPES.has(candidate.type) || !candidate.expiry_date) return null;
-  const start = candidate.issue_date ?? new Date().toISOString().slice(0, 10);
+  const start = candidate.issue_date ?? todayIso();
   const matches = documents.filter(
     d =>
       d.type === candidate.type &&

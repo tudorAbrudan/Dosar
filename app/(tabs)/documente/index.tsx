@@ -34,7 +34,7 @@ import {
   matchesQuery,
   parseSearchQuery,
 } from '@/services/documentSearch';
-import { EXPIRING_SOON_DAYS } from '@/services/expiry';
+import { EXPIRING_SOON_DAYS, daysUntilExpiry } from '@/services/expiry';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -46,13 +46,13 @@ const ENTITY_ICON: Record<string, IoniconName> = {
   property_id: 'home-outline',
   card_id: 'card-outline',
   animal_id: 'paw-outline',
+  company_id: 'business-outline',
 };
 
 function isExpiringSoon(doc: Document, days: number): boolean {
   if (!doc.expiry_date) return false;
-  const exp = new Date(doc.expiry_date).getTime();
-  const limit = Date.now() + days * 24 * 60 * 60 * 1000;
-  return exp <= limit && exp >= Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const left = daysUntilExpiry(doc.expiry_date);
+  return left <= days && left >= -7;
 }
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
@@ -64,7 +64,7 @@ export default function DocumenteListScreen() {
   const flatListRef = useRef<FlatList>(null);
 
   const { documents, loading, error, refresh, deleteDocument } = useDocuments();
-  const { persons, properties, vehicles, cards, animals } = useEntities();
+  const { persons, properties, vehicles, cards, animals, companies } = useEntities();
   const { customTypes } = useCustomTypes();
   const { docTypeOptions } = useFilteredDocTypes();
   const DOCUMENT_TYPES = useMemo(() => {
@@ -101,6 +101,7 @@ export default function DocumenteListScreen() {
     [cards]
   );
   const animalMap = useMemo(() => new Map(animals.map(a => [a.id, a.name])), [animals]);
+  const companyMap = useMemo(() => new Map(companies.map(c => [c.id, c.name])), [companies]);
 
   function getEntityName(doc: Document): string | null {
     if (doc.person_id) return personMap.get(doc.person_id) ?? null;
@@ -108,6 +109,7 @@ export default function DocumenteListScreen() {
     if (doc.property_id) return propertyMap.get(doc.property_id) ?? null;
     if (doc.card_id) return cardMap.get(doc.card_id) ?? null;
     if (doc.animal_id) return animalMap.get(doc.animal_id) ?? null;
+    if (doc.company_id) return companyMap.get(doc.company_id) ?? null;
     return null;
   }
 
@@ -117,6 +119,7 @@ export default function DocumenteListScreen() {
     if (doc.property_id) return 'property_id';
     if (doc.card_id) return 'card_id';
     if (doc.animal_id) return 'animal_id';
+    if (doc.company_id) return 'company_id';
     return null;
   }
 
@@ -126,6 +129,7 @@ export default function DocumenteListScreen() {
     const vehicleIds = new Set(documents.filter(d => d.vehicle_id).map(d => d.vehicle_id!));
     const cardIds = new Set(documents.filter(d => d.card_id).map(d => d.card_id!));
     const animalIds = new Set(documents.filter(d => d.animal_id).map(d => d.animal_id!));
+    const companyIds = new Set(documents.filter(d => d.company_id).map(d => d.company_id!));
 
     const list: { kind: string; id: string; label: string }[] = [];
     persons
@@ -143,8 +147,11 @@ export default function DocumenteListScreen() {
     animals
       .filter(a => animalIds.has(a.id))
       .forEach(a => list.push({ kind: 'animal_id', id: a.id, label: a.name }));
+    companies
+      .filter(c => companyIds.has(c.id))
+      .forEach(c => list.push({ kind: 'company_id', id: c.id, label: c.name }));
     return list;
-  }, [persons, properties, vehicles, cards, animals, documents]);
+  }, [persons, properties, vehicles, cards, animals, companies, documents]);
 
   useEffect(() => {
     if (
@@ -162,7 +169,7 @@ export default function DocumenteListScreen() {
         label: getDocumentLabel(doc, customTypes),
         entityName: getEntityName(doc),
       })),
-    [documents, customTypes, personMap, vehicleMap, propertyMap, cardMap, animalMap]
+    [documents, customTypes, personMap, vehicleMap, propertyMap, cardMap, animalMap, companyMap]
   );
   const searchQueryParsed = useMemo(() => parseSearchQuery(searchQuery), [searchQuery]);
 
@@ -231,6 +238,7 @@ export default function DocumenteListScreen() {
       propertyMap,
       cardMap,
       animalMap,
+      companyMap,
       customTypes,
       searchIndex,
       searchQueryParsed,

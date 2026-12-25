@@ -24,7 +24,9 @@ import {
   formatTaskRequirementSpec,
   type TaskRequirement,
 } from './taskRequirements';
+import { daysUntilExpiry } from './expiry';
 import { getInsuranceOfferUrl } from './insuranceOffers';
+import { addDaysIso, todayIso } from './localDate';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -1314,8 +1316,8 @@ async function answerExpiryQuery(
   documents: Document[],
   customTypes: CustomDocumentType[]
 ): Promise<string | null> {
-  const today = new Date().toISOString().slice(0, 10);
-  const horizon = new Date(Date.now() + query.days * 86400000).toISOString().slice(0, 10);
+  const today = todayIso();
+  const horizon = addDaysIso(today, query.days);
 
   let pool = documents.filter(d => d.expiry_date);
   if (types && types.length > 0) {
@@ -1335,11 +1337,7 @@ async function answerExpiryQuery(
 
   const fmt = (d: Document) => {
     const label = getDocumentLabel(d, customTypes);
-    const days = Math.round(
-      (new Date(d.expiry_date! + 'T00:00:00Z').getTime() -
-        new Date(today + 'T00:00:00Z').getTime()) /
-        86400000
-    );
+    const days = daysUntilExpiry(d.expiry_date!);
     const inDays = days === 0 ? 'azi' : days === 1 ? 'mâine' : `în ${days} zile`;
     return `- [DOC:${label}|${d.id}] — expiră ${fmtDateRo(d.expiry_date)} (${inDays})`;
   };

@@ -1,5 +1,6 @@
 import type { ExtractResult } from './types';
 import { findDateNear, firstDate } from './utils';
+import { MONEY, MONEY_OR_WHOLE, amountAfter, amountBeforeCurrency } from './money';
 import { detectUtilitySupplier, isKnownUtilitySupplier } from './suppliers';
 
 // ─── FACTURĂ ─────────────────────────────────────────────────────────────────
@@ -31,27 +32,19 @@ export function extractFactura(text: string): ExtractResult {
   }
 
   // Sumă totală — folosim ULTIMA potrivire pentru "total de plată" (evităm subtotaluri)
-  const priorityPatterns = [
-    /total\s*de\s*plat[aă]\s*[:\s]+(\d+[.,]\d{2})/gi,
-    /sold\s*(?:de\s*)?plat[aă]\s*[:\s]+(\d+[.,]\d{2})/gi,
-    /total\s*factur(?:at|are)\s*[:\s]+(\d+[.,]\d{2})/gi,
-    /sum[aă]\s*total[aă]?\s*[:\s]+(\d+[.,]\d{2})/gi,
-    /de\s*plat[aă]\s*[:\s]+(\d+[.,]\d{2})/gi,
-  ];
-  let foundAmount = false;
-  for (const p of priorityPatterns) {
-    const allMatches = [...text.matchAll(p)];
-    if (allMatches.length > 0) {
-      const last = allMatches[allMatches.length - 1];
-      meta['amount'] = last[1].replace(',', '.');
-      foundAmount = true;
-      break;
-    }
-  }
-  if (!foundAmount) {
-    const withCurrency = text.match(/(\d+[.,]\d{2})\s*(?:RON|ron|lei|LEI|EUR)/);
-    if (withCurrency) meta['amount'] = withCurrency[1].replace(',', '.');
-  }
+  const total =
+    amountAfter(
+      text,
+      [
+        'total\\s*de\\s*plat[aă]',
+        'sold\\s*(?:de\\s*)?plat[aă]',
+        'total\\s*factur(?:at|are)',
+        'sum[aă]\\s*total[aă]?',
+        'de\\s*plat[aă]',
+      ],
+      { pick: 'last' }
+    ) ?? amountBeforeCurrency(text);
+  if (total) meta['amount'] = total;
 
   // Scadență
   const dueKeyword =
@@ -102,8 +95,8 @@ export function extractBonCumparaturi(text: string): ExtractResult {
   const store = text.match(/^([A-ZĂÂÎȘȚ][A-ZĂÂÎȘȚ\s]{3,30})(?:\r?\n)/m);
   if (store) meta['store'] = store[1].trim();
 
-  const total = text.match(/(?:total|suma)[:\s]+(\d+[.,]\d{2})/i);
-  if (total) meta['amount'] = total[1].replace(',', '.');
+  const total = amountAfter(text, ['\\btotal|suma']);
+  if (total) meta['amount'] = total;
 
   const issue = firstDate(text);
 
@@ -131,17 +124,10 @@ export function extractBonParcare(text: string): ExtractResult {
     if (firstLine) meta['location'] = firstLine[1].trim();
   }
 
-  const amountPatterns = [
-    /(?:total|suma\s*de\s*plat[aă]|de\s*plat[aă])\s*[:\s]+(\d+[.,]?\d*)\s*(?:RON|LEI)?/i,
-    /(\d+[.,]\d{2})\s*(?:RON|LEI)/i,
-  ];
-  for (const p of amountPatterns) {
-    const m = text.match(p);
-    if (m) {
-      meta['amount'] = m[1].replace(',', '.');
-      break;
-    }
-  }
+  const amount =
+    amountAfter(text, ['total|suma\\s*de\\s*plat[aă]|de\\s*plat[aă]'], { money: MONEY_OR_WHOLE }) ??
+    amountBeforeCurrency(text, 'RON|LEI');
+  if (amount) meta['amount'] = amount;
 
   const issue = firstDate(text);
 
@@ -214,8 +200,10 @@ export function extractAbonament(text: string): ExtractResult {
     if (service) meta['service_name'] = service[1].trim();
   }
 
-  const amount = text.match(/(?:suma|valoare|tarif|pret)[:\s]+(\d+[.,]\d{2})\s*(?:RON|EUR|USD)/i);
-  if (amount) meta['amount'] = amount[1].replace(',', '.');
+  const amount = amountAfter(text, ['suma|valoare|tarif|pret'], {
+    money: `${MONEY}\\s*(?:RON|EUR|USD)`,
+  });
+  if (amount) meta['amount'] = amount;
 
   const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|expir[aă]/i);
 

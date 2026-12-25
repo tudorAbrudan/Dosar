@@ -30,9 +30,9 @@ beforeAll(() => {
 });
 
 function resetSchema(): void {
-  const tables = testDb._raw
-    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-    .all() as { name: string }[];
+  const tables = testDb._raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as {
+    name: string;
+  }[];
   testDb._raw.pragma('foreign_keys = OFF');
   for (const t of tables) {
     if (t.name.startsWith('sqlite_')) continue;
@@ -117,7 +117,15 @@ describe('getDocumentsForAI — excludere documente medicale', () => {
         `INSERT INTO documents (id, type, issue_date, expiry_date, created_at, note, private_notes)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-      .run('doc-priv', 'factura', '2026-05-24', null, '2026-05-24T00:00:00Z', 'notă publică', 'CVV_SECRET_123');
+      .run(
+        'doc-priv',
+        'factura',
+        '2026-05-24',
+        null,
+        '2026-05-24T00:00:00Z',
+        'notă publică',
+        'CVV_SECRET_123'
+      );
 
     const docs = await getDocumentsForAI();
     const doc = docs.find(d => d.id === 'doc-priv');

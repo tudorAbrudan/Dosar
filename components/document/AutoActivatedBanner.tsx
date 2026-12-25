@@ -22,17 +22,9 @@ export function AutoActivatedBanner({ type, onDismiss }: AutoActivatedBannerProp
 
   return (
     <View
-      style={[
-        styles.container,
-        { backgroundColor: C.primaryMuted, borderColor: statusColors.ok },
-      ]}
+      style={[styles.container, { backgroundColor: C.primaryMuted, borderColor: statusColors.ok }]}
     >
-      <Ionicons
-        name="checkmark-circle"
-        size={18}
-        color={statusColors.ok}
-        style={styles.icon}
-      />
+      <Ionicons name="checkmark-circle" size={18} color={statusColors.ok} style={styles.icon} />
       <View style={styles.content}>
         <Text style={[styles.title, { color: C.text }]}>
           Tipul „{DOCUMENT_TYPE_LABELS[type] ?? type}" a fost activat automat

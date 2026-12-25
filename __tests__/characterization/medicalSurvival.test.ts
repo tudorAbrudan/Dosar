@@ -100,29 +100,40 @@ describe('restore — dosar medical cu persoana lipsă din manifest', () => {
 });
 
 describe('detectManifestShrink', () => {
-  const prev = { documentCount: 53, personCount: 5, medicalRecordCount: 1 };
+  const prev = { documentCount: 53, personCount: 5, medicalRecordCount: 1, entityCount: 9 };
+  const same = { documents: 53, persons: 5, medicalRecords: 1, entities: 9 };
 
   it('semnalează dispariția tuturor dosarelor medicale', () => {
-    expect(detectManifestShrink(prev, { documents: 53, persons: 5, medicalRecords: 0 })).toBe(true);
+    expect(detectManifestShrink(prev, { ...same, medicalRecords: 0 })).toBe(true);
   });
-  it('semnalează o scădere a documentelor de peste 30%', () => {
-    expect(detectManifestShrink(prev, { documents: 30, persons: 5, medicalRecords: 1 })).toBe(true);
+  it('semnalează o scădere a documentelor sau a entităților de peste 30%', () => {
+    expect(detectManifestShrink(prev, { ...same, documents: 30 })).toBe(true);
+    expect(detectManifestShrink(prev, { ...same, entities: 6 })).toBe(true);
   });
   it('semnalează pierderea de persoane', () => {
-    expect(detectManifestShrink(prev, { documents: 53, persons: 3, medicalRecords: 1 })).toBe(true);
+    expect(detectManifestShrink(prev, { ...same, persons: 3 })).toBe(true);
+  });
+  it('semnalează golirea unui backup mic', () => {
+    const small = { documentCount: 2, entityCount: 1 };
+    const empty = { documents: 0, persons: 0, medicalRecords: 0, entities: 0 };
+    expect(detectManifestShrink(small, { ...empty, entities: 1 })).toBe(true);
+    expect(detectManifestShrink(small, { ...empty, documents: 2 })).toBe(true);
   });
   it('nu semnalează creșteri sau scăderi mici', () => {
-    expect(detectManifestShrink(prev, { documents: 52, persons: 5, medicalRecords: 1 })).toBe(
-      false
-    );
-    expect(detectManifestShrink(prev, { documents: 60, persons: 6, medicalRecords: 2 })).toBe(
-      false
-    );
+    expect(detectManifestShrink(prev, { ...same, documents: 52, entities: 8 })).toBe(false);
+    expect(
+      detectManifestShrink(prev, { documents: 60, persons: 6, medicalRecords: 2, entities: 12 })
+    ).toBe(false);
   });
   it('nu semnalează fără meta anterior sau fără câmpurile noi', () => {
-    expect(detectManifestShrink(null, { documents: 0, persons: 0, medicalRecords: 0 })).toBe(false);
     expect(
-      detectManifestShrink({ documentCount: 3 }, { documents: 3, persons: 1, medicalRecords: 0 })
+      detectManifestShrink(null, { documents: 0, persons: 0, medicalRecords: 0, entities: 0 })
+    ).toBe(false);
+    expect(
+      detectManifestShrink(
+        { documentCount: 3 },
+        { documents: 3, persons: 1, medicalRecords: 0, entities: 1 }
+      )
     ).toBe(false);
   });
 });

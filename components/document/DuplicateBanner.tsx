@@ -36,9 +36,7 @@ export function DuplicateBanner({ doc, customTypes, onPress }: DuplicateBannerPr
       onPress={onPress}
       accessibilityLabel="Deschide documentul similar"
     >
-      <Text style={[styles.title, { color: statusColors.warning }]}>
-        Document similar găsit
-      </Text>
+      <Text style={[styles.title, { color: statusColors.warning }]}>Document similar găsit</Text>
       <Text style={[styles.body, { color: C.text }]}>
         Există deja un document de tip „{getDocumentLabel(doc, customTypes ?? [])}"
         {doc.issue_date ? ` din ${doc.issue_date}` : ''} pentru această entitate.

@@ -52,9 +52,7 @@ export function DuplicateGroupsCard({
             <Pressable key={d.id} style={styles.row} onPress={() => onOpenDocument(d.id)}>
               <Text style={[styles.rowText, { color: C.text }]} numberOfLines={1}>
                 {getDocumentLabel(d, customTypes)}
-                {d.created_at
-                  ? ` · ${new Date(d.created_at).toLocaleDateString('ro-RO')}`
-                  : ''}
+                {d.created_at ? ` · ${new Date(d.created_at).toLocaleDateString('ro-RO')}` : ''}
               </Text>
               <Ionicons name="chevron-forward" size={14} color={sensitive} />
             </Pressable>

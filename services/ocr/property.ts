@@ -1,4 +1,6 @@
 import type { ExtractResult } from './types';
+import { addDaysIso } from '../localDate';
+import { MONEY_OR_WHOLE, amountAfter } from './money';
 import { findDateNear } from './utils';
 import { detectInsurer } from './insurers';
 
@@ -48,12 +50,7 @@ export function extractCadastru(text: string): ExtractResult {
 
   const issue = findDateNear(text, /data\s*eliber[aă]rii|emis/i);
   // Extras CF valabil 30 zile
-  let expiry: string | undefined;
-  if (issue) {
-    const d = new Date(issue);
-    d.setDate(d.getDate() + 30);
-    expiry = d.toISOString().slice(0, 10);
-  }
+  const expiry = issue ? addDaysIso(issue, 30) : undefined;
 
   return { metadata: meta, issue_date: issue, expiry_date: expiry };
 }
@@ -63,10 +60,12 @@ export function extractCadastru(text: string): ExtractResult {
 export function extractImpozitProprietate(text: string): ExtractResult {
   const meta: Record<string, string> = {};
 
-  const suma = text.match(
-    /(?:total\s*impozit|sum[aă]\s*de\s*plat[aă]|sum[aă]\s*anual[aă]?)[:\s]+(\d+[.,]?\d*)\s*(?:RON|LEI)/i
+  const amount = amountAfter(
+    text,
+    ['total\\s*impozit|sum[aă]\\s*de\\s*plat[aă]|sum[aă]\\s*anual[aă]?'],
+    { money: `${MONEY_OR_WHOLE}\\s*(?:RON|LEI)` }
   );
-  if (suma) meta['amount'] = suma[1].replace(',', '.');
+  if (amount) meta['amount'] = amount;
 
   const issue = findDateNear(text, /data\s*emiter|emis/i);
 

@@ -1,4 +1,5 @@
 import { db, generateId } from './db';
+import { todayIso } from './localDate';
 import type { CreateRowOptions, FuelRecord, VehicleFuelType } from '@/types';
 
 export type { FuelRecord };
@@ -214,6 +215,9 @@ export async function updateFuelRecord(id: string, fields: UpdateFuelRecordInput
  *   pe ele) — dar litrii lor contribuie la fereastră dacă există KM la ambele capete.
  * - Înregistrările parțiale (`is_full=false`) contribuie cu litri la fereastra curentă, fără
  *   să deschidă fereastră nouă.
+ * - Ordinea e cea a datelor: după km, o alimentare fără km ajungea la coadă, iar litrii ei
+ *   lipseau din medie.
+ * - O fereastră cu o alimentare fără litri notați se sare: consumul ar ieși prea mic.
  *
  * @returns avgConsumptionL100 — media aritmetică a tuturor ferestrelor complete;
  *          sparkline — ultimele 8 valori (maxim) pentru graficul compact.
@@ -222,14 +226,12 @@ export function computeConsumptionFromFullToFull(records: FuelRecord[]): {
   avgConsumptionL100?: number;
   sparkline: number[];
 } {
-  const sorted = [...records]
-    .filter(r => r.liters !== undefined)
-    .sort((a, b) => {
-      const ak = a.km_total ?? Number.POSITIVE_INFINITY;
-      const bk = b.km_total ?? Number.POSITIVE_INFINITY;
-      if (ak !== bk) return ak - bk;
-      return a.date.localeCompare(b.date);
-    });
+  const sorted = [...records].sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    const ak = a.km_total ?? Number.POSITIVE_INFINITY;
+    const bk = b.km_total ?? Number.POSITIVE_INFINITY;
+    return ak === bk ? 0 : ak - bk;
+  });
 
   const pivotIdx: number[] = [];
   sorted.forEach((r, i) => {
@@ -246,10 +248,9 @@ export function computeConsumptionFromFullToFull(records: FuelRecord[]): {
     const bIdx = pivotIdx[i];
     const a = sorted[aIdx];
     const b = sorted[bIdx];
-    let litersInWindow = 0;
-    for (let j = aIdx + 1; j <= bIdx; j++) {
-      litersInWindow += sorted[j].liters ?? 0;
-    }
+    const fills = sorted.slice(aIdx + 1, bIdx + 1);
+    if (fills.some(r => r.liters === undefined)) continue;
+    const litersInWindow = fills.reduce((sum, r) => sum + (r.liters ?? 0), 0);
     const kmInWindow = (b.km_total ?? 0) - (a.km_total ?? 0);
     if (kmInWindow > 0 && litersInWindow > 0) {
       windowConsumptions.push((litersInWindow / kmInWindow) * 100);
@@ -291,7 +292,7 @@ export async function computeFuelIntervalStats(
   fromIso?: string,
   toIso?: string
 ): Promise<FuelIntervalStats> {
-  const today = toIso ?? new Date().toISOString().slice(0, 10);
+  const today = toIso ?? todayIso();
   const allRecords = await getFuelRecords(vehicleId);
   const filtered = allRecords.filter(r => {
     if (fromIso && r.date < fromIso) return false;

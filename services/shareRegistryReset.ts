@@ -55,6 +55,10 @@ export async function resetShareStateAfterWipe(): Promise<void> {
       await db.runAsync('DELETE FROM cloud_records WHERE zone_name = ?', [s.zone_name]);
       continue;
     }
+    // Documentele sunt cele din backup: comparate cu ultima sincronizare, ar părea editate.
+    await db.runAsync('UPDATE cloud_records SET synced_fields = NULL WHERE zone_name = ?', [
+      s.zone_name,
+    ]);
     const table = shareEntityTable(s.entity_type as EntityType);
     if (!table) continue;
     const exists = await db.getFirstAsync<{ id: string }>(`SELECT id FROM ${table} WHERE id = ?`, [

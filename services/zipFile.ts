@@ -56,8 +56,26 @@ export async function readFileBytes(uri: string): Promise<Uint8Array | null> {
   }
 }
 
+/**
+ * Scrie un fișier întreg sau deloc: întâi alături, apoi mutat la locul lui. Un import nu
+ * suprascrie ce există deja, deci un fișier tăiat (spațiu plin, aplicație închisă) n-ar
+ * mai fi reparat niciodată.
+ *
+ * @throws când scrierea nu încape sau eșuează; la `uri` nu rămâne nimic parțial.
+ */
 export function writeFileBytes(uri: string, bytes: Uint8Array): void {
-  const file = new File(uri);
-  file.create({ overwrite: true, intermediates: true });
-  file.write(bytes);
+  const partial = new File(`${uri}.part`);
+  try {
+    partial.create({ overwrite: true, intermediates: true });
+    partial.write(bytes);
+    // Pe Android, o scriere care nu încape se oprește fără eroare.
+    if (partial.size !== bytes.length) throw new Error('Spațiu insuficient pe telefon.');
+    const target = new File(uri);
+    if (target.exists) target.delete();
+    partial.move(target);
+  } catch (e) {
+    const left = new File(`${uri}.part`);
+    if (left.exists) left.delete();
+    throw e;
+  }
 }

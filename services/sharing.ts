@@ -107,7 +107,6 @@ export function rowToShareFields(
  * NU e aici — fișierele merg ca CKAsset (vezi `files`), nu ca string.
  */
 const SHAREABLE_DOC_FIELDS = ['type', 'issue_date', 'expiry_date', 'note', 'created_at'] as const;
-const REQUIRED_DOC_FIELDS: ReadonlySet<string> = new Set(['type', 'created_at']);
 
 /**
  * O pagină secundară a unui document → CKRecord PROPRIU (`document_page`), nu un
@@ -128,8 +127,6 @@ export interface ShareableDocumentPage {
 export interface ShareableDocumentRecord {
   recordName: string; // = doc.id
   fields: Record<string, string>;
-  /** Câmpuri din whitelist goale local (vezi `clearedFields`). */
-  cleared: string[];
   /** Fișierul principal (CKAsset `file_main` pe recordul documentului). */
   mainFilePath?: string;
   pages: ShareableDocumentPage[];
@@ -175,7 +172,6 @@ export function toShareableDocument(
   return {
     recordName: doc.id,
     fields,
-    cleared: clearedFields(fields, [...SHAREABLE_DOC_FIELDS, 'metadata'], REQUIRED_DOC_FIELDS),
     mainFilePath: doc.file_path || undefined,
     pages: sharePages,
   };
@@ -342,6 +338,8 @@ export interface CloudRecordRef {
   change_tag?: string;
   synced_at?: string;
   file_hash?: string;
+  /** Câmpurile documentului la ultima sincronizare; absent pe rândurile vechi. */
+  synced_fields?: Record<string, string>;
 }
 
 export interface SharedEntityRow {
@@ -381,6 +379,7 @@ interface CloudRecordRow {
   change_tag: string | null;
   synced_at: string | null;
   file_hash: string | null;
+  synced_fields: string | null;
 }
 
 export function mapSharedEntity(r: SharedEntityRow): SharedEntity {
@@ -422,6 +421,9 @@ function mapCloudRecord(r: CloudRecordRow): CloudRecordRef {
     change_tag: r.change_tag ?? undefined,
     synced_at: r.synced_at ?? undefined,
     file_hash: r.file_hash ?? undefined,
+    synced_fields: r.synced_fields
+      ? (JSON.parse(r.synced_fields) as Record<string, string>)
+      : undefined,
   };
 }
 
@@ -596,7 +598,10 @@ export async function upsertCloudRecord(params: {
   localTable: string;
   localId: string;
   changeTag?: string;
+  /** Absent = rămân cele deja înregistrate. */
+  syncedFields?: Record<string, string>;
 }): Promise<void> {
+  const syncedFields = params.syncedFields ? JSON.stringify(params.syncedFields) : null;
   const syncedAt = new Date().toISOString();
   const existing = await db.getFirstAsync<{ id: string }>(
     `SELECT id FROM cloud_records WHERE zone_name = ? AND record_name = ?`,
@@ -605,7 +610,8 @@ export async function upsertCloudRecord(params: {
   if (existing) {
     await db.runAsync(
       `UPDATE cloud_records
-         SET record_type = ?, local_table = ?, local_id = ?, change_tag = ?, synced_at = ?
+         SET record_type = ?, local_table = ?, local_id = ?, change_tag = ?, synced_at = ?,
+             synced_fields = COALESCE(?, synced_fields)
        WHERE id = ?`,
       [
         params.recordType,
@@ -613,6 +619,7 @@ export async function upsertCloudRecord(params: {
         params.localId,
         params.changeTag ?? null,
         syncedAt,
+        syncedFields,
         existing.id,
       ]
     );
@@ -620,8 +627,9 @@ export async function upsertCloudRecord(params: {
   }
   await db.runAsync(
     `INSERT INTO cloud_records
-       (id, zone_name, record_name, record_type, local_table, local_id, change_tag, synced_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, zone_name, record_name, record_type, local_table, local_id, change_tag, synced_at,
+        synced_fields)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       generateId(),
       params.zoneName,
@@ -631,6 +639,7 @@ export async function upsertCloudRecord(params: {
       params.localId,
       params.changeTag ?? null,
       syncedAt,
+      syncedFields,
     ]
   );
 }

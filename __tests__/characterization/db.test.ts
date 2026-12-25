@@ -45,9 +45,9 @@ function resetSchema(): void {
   // decât DROP+recreate, care s-a dovedit flaky (~10-20% failure rate) — probabil
   // din cauza interacțiunii dintre cache-ul module Jest și starea SQLite.
   // Niciun test nu modifică schema, deci e safe să o păstrăm.
-  const tables = testDb._raw
-    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-    .all() as { name: string }[];
+  const tables = testDb._raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as {
+    name: string;
+  }[];
   testDb._raw.pragma('foreign_keys = OFF');
   for (const t of tables) {
     if (t.name.startsWith('sqlite_')) continue;
@@ -164,9 +164,7 @@ describe('db.ts schema characterization', () => {
   it('vehicles table has fuel_type, plate_number, photo_uri post-migration', async () => {
     const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(vehicles)');
     const names = cols.map(c => c.name);
-    expect(names).toEqual(
-      expect.arrayContaining(['fuel_type', 'plate_number', 'photo_uri'])
-    );
+    expect(names).toEqual(expect.arrayContaining(['fuel_type', 'plate_number', 'photo_uri']));
   });
 
   it('persons table has phone, email, date_of_birth post-migration', async () => {
@@ -222,9 +220,7 @@ describe('db.ts schema characterization', () => {
       indexes
         .filter(idx => idx.unique === 1)
         .map(async idx => {
-          const cols = await db.getAllAsync<{ name: string }>(
-            `PRAGMA index_info(${idx.name})`
-          );
+          const cols = await db.getAllAsync<{ name: string }>(`PRAGMA index_info(${idx.name})`);
           return cols.some(c => c.name === 'file_path');
         })
     );
@@ -248,9 +244,7 @@ describe('db.ts schema characterization', () => {
       indexes
         .filter(idx => idx.unique === 1)
         .map(async idx => {
-          const cols = await db.getAllAsync<{ name: string }>(
-            `PRAGMA index_info(${idx.name})`
-          );
+          const cols = await db.getAllAsync<{ name: string }>(`PRAGMA index_info(${idx.name})`);
           return cols.map(c => c.name);
         })
     );

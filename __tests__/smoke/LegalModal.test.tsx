@@ -9,18 +9,14 @@ describe('LegalModal', () => {
   };
 
   it('randează titlul și conținutul când visible', () => {
-    const { getByText } = render(
-      <LegalModal {...baseProps} visible onClose={() => {}} />
-    );
+    const { getByText } = render(<LegalModal {...baseProps} visible onClose={() => {}} />);
     expect(getByText('Termeni și condiții')).toBeTruthy();
     expect(getByText('Conținut text legal...')).toBeTruthy();
   });
 
   it('apelează onClose la tap pe X', () => {
     const onClose = jest.fn();
-    const { getByLabelText } = render(
-      <LegalModal {...baseProps} visible onClose={onClose} />
-    );
+    const { getByLabelText } = render(<LegalModal {...baseProps} visible onClose={onClose} />);
     fireEvent.press(getByLabelText('Închide'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });

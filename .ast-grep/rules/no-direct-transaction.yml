@@ -1,0 +1,15 @@
+id: no-direct-transaction
+language: ts
+severity: error
+message: >-
+  Deschide tranzacțiile doar prin `runInTransaction` (services/dbTransaction.ts).
+  Aplicația are o singură conexiune: două `withTransactionAsync` suprapuse se
+  anulează una pe alta și rămân date pe jumătate (import de pachet peste sync-ul
+  de partajare, 2026-12-25).
+rule:
+  pattern: db.withTransactionAsync($$$)
+files:
+  - "services/**/*.ts"
+  - "hooks/**/*.ts"
+ignores:
+  - "services/dbTransaction.ts"

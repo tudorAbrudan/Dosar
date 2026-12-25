@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useAppLock } from './useAppLock';
+import type { PinCheck } from '@/services/appLockPin';
 import { getMedicalAppLockEnabled } from '@/services/settings';
 
 const MEDICAL_TIMEOUT_MS = 5 * 60 * 1000;
@@ -22,7 +23,7 @@ interface MedicalLockState {
   biometricAvailable: boolean;
   unlockWithBiometric(): Promise<boolean>;
   /** `null` când App Lock e oprit: nu există PIN de introdus. */
-  unlockWithPin: ((pin: string) => Promise<boolean>) | null;
+  unlockWithPin: ((pin: string) => Promise<PinCheck>) | null;
 }
 
 export function useMedicalLock(): MedicalLockState {
@@ -74,9 +75,9 @@ export function useMedicalLock(): MedicalLockState {
 
   const unlockWithPin = useCallback(
     async (pin: string) => {
-      const ok = await unlockAppWithPin(pin);
-      if (ok) setMedicalLocked(false);
-      return ok;
+      const result = await unlockAppWithPin(pin);
+      if (result.ok) setMedicalLocked(false);
+      return result;
     },
     [unlockAppWithPin]
   );

@@ -29,7 +29,7 @@ import {
 } from 'react-native';
 import WebView from 'react-native-webview';
 
-import { zoomableImageHtml } from '@/components/document/zoomableHtml';
+import { REPORT_ZOOM_JS, zoomableImageHtml } from '@/components/document/zoomableHtml';
 
 export interface PhotoItem {
   uri: string;
@@ -47,6 +47,8 @@ export function FullscreenPhotoModal({ photos, initialIndex, onClose }: Fullscre
 
   const [currentIndex, setCurrentIndex] = useState(initialIndex ?? 0);
   const [zoomed, setZoomed] = useState(false);
+  /** Două degete pe ecran (Android): lista stă pe loc, ca să poată mări poza. */
+  const [pinching, setPinching] = useState(false);
 
   const flatListRef = useRef<FlatList<PhotoItem>>(null);
   const scrollRefs = useRef<Record<number, ScrollView | null>>({});
@@ -124,7 +126,7 @@ export function FullscreenPhotoModal({ photos, initialIndex, onClose }: Fullscre
           pagingEnabled
           initialScrollIndex={initialIndex ?? 0}
           getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-          scrollEnabled={!zoomed}
+          scrollEnabled={!zoomed && !pinching}
           showsHorizontalScrollIndicator={false}
           onMomentumScrollEnd={handleMomentumScrollEnd}
           keyExtractor={(item, i) => `${i}_${item.uri}`}
@@ -132,16 +134,29 @@ export function FullscreenPhotoModal({ photos, initialIndex, onClose }: Fullscre
           renderItem={({ item, index }) =>
             Platform.OS === 'android' ? (
               // `maximumZoomScale` există doar pe iOS; WebView-ul are zoom cu două degete.
-              <WebView
-                source={{ html: zoomableImageHtml(item.uri, '#000'), baseUrl: 'file:///' }}
+              // `nestedScrollEnabled` îi dă WebView-ului toate gesturile, deci doar cât poza e
+              // mărită: altfel glisarea nu mai ajunge la listă și nu se poate trece la
+              // pagina următoare.
+              <View
                 style={{ width, height }}
-                originWhitelist={['file://*', 'about:*']}
-                allowFileAccess
-                javaScriptEnabled={false}
-                setBuiltInZoomControls
-                setDisplayZoomControls={false}
-                nestedScrollEnabled
-              />
+                onTouchStart={e => setPinching(e.nativeEvent.touches.length > 1)}
+                onTouchEnd={e => setPinching(e.nativeEvent.touches.length > 1)}
+                onTouchCancel={() => setPinching(false)}
+              >
+                <WebView
+                  source={{ html: zoomableImageHtml(item.uri, '#000'), baseUrl: 'file:///' }}
+                  style={{ width, height }}
+                  originWhitelist={['file://*', 'about:*']}
+                  allowFileAccess
+                  injectedJavaScript={REPORT_ZOOM_JS}
+                  onMessage={e => {
+                    if (index === currentIndex) setZoomed(Number(e.nativeEvent.data) > 1.01);
+                  }}
+                  setBuiltInZoomControls
+                  setDisplayZoomControls={false}
+                  nestedScrollEnabled={zoomed && index === currentIndex}
+                />
+              </View>
             ) : (
               <ScrollView
                 ref={r => {

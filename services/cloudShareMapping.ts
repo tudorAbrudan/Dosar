@@ -99,6 +99,36 @@ export function pageRecordName(documentRecordName: string, pageId: string): stri
   return pageId.startsWith(prefix) ? pageId : `${prefix}${pageId}`;
 }
 
+/**
+ * Ce s-a schimbat pe telefonul ăsta de la ultima sincronizare. Un câmp trimis fără să fi
+ * fost atins aici ar pune la loc valoarea veche peste una mai nouă de pe server, iar unul
+ * gol ar șterge-o: așa pierdea proprietarul o dată adăugată cât participantul era offline.
+ */
+export function changedSince(
+  local: Record<string, string>,
+  synced: Record<string, string>
+): { fields: Record<string, string>; cleared: string[] } {
+  return {
+    fields: Object.fromEntries(Object.entries(local).filter(([k, v]) => synced[k] !== v)),
+    cleared: Object.keys(synced).filter(k => synced[k] !== '' && !(k in local)),
+  };
+}
+
+/**
+ * Câmpurile de păstrat când vine un record: ce s-a editat aici și n-a plecat încă rămâne,
+ * restul se ia de pe server.
+ */
+export function mergeFields(
+  server: Record<string, string>,
+  local: Record<string, string>,
+  synced: Record<string, string>
+): Record<string, string> {
+  const { fields, cleared } = changedSince(local, synced);
+  const merged = { ...server, ...fields };
+  for (const key of cleared) delete merged[key];
+  return merged;
+}
+
 /** Prefixul după care se caută în `cloud_records` paginile unui document. */
 export function pageRecordPrefix(documentRecordName: string): string {
   return `${documentRecordName}__p__`;
@@ -121,7 +151,8 @@ export function entityToPushRecord(bundle: EntityShareBundle): PushRecord {
  * `mainFileUnchanged` (decizia 5 — CKAsset doar la fișier schimbat): când true,
  * fișierul principal pleacă ca `{key, unchanged: true}` fără `path` — nativul
  * păstrează CKAsset-ul existent în loc să re-urce tot PDF-ul pentru o editare
- * de notă.
+ * de notă. Valabil și fără fișier local: un fișier care n-a ajuns niciodată aici nu
+ * trebuie șters de pe server.
  */
 export function shareableDocToPushRecord(
   doc: ShareableDocumentRecord,
@@ -129,18 +160,14 @@ export function shareableDocToPushRecord(
   mainFileUnchanged = false
 ): PushRecord {
   const files: PushFile[] = [];
-  if (doc.mainFilePath) {
-    files.push(
-      mainFileUnchanged
-        ? { key: MAIN_FILE_KEY, unchanged: true }
-        : { key: MAIN_FILE_KEY, path: resolvePath(doc.mainFilePath) }
-    );
+  if (mainFileUnchanged) files.push({ key: MAIN_FILE_KEY, unchanged: true });
+  else if (doc.mainFilePath) {
+    files.push({ key: MAIN_FILE_KEY, path: resolvePath(doc.mainFilePath) });
   }
   return {
     recordName: doc.recordName,
     recordType: 'document',
     fields: doc.fields,
-    cleared: doc.cleared,
     files,
   };
 }

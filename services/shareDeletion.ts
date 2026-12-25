@@ -20,7 +20,8 @@ import {
   deleteVehicle,
 } from './entities';
 import { emit } from './events';
-import { enqueueSharePush, getCloudRecordsByPrefix, selectShares } from './sharing';
+import { getMedicalRecordByPersonId } from './medicalRecord';
+import { enqueueSharePush, getCloudRecord, getCloudRecordsByPrefix, selectShares } from './sharing';
 import type { SharedEntity } from './sharing';
 import { shareEntityTable, type ShareableEntityType } from './shareZones';
 
@@ -127,7 +128,7 @@ const LEGACY_COLUMNS = Object.entries(LEGACY_ENTITY_COLUMN).filter(
 );
 
 /** Documentul mai e legat de o altă entitate decât cea partajată (junction sau coloană legacy). */
-async function isLinkedElsewhere(documentId: string, share: SharedEntity): Promise<boolean> {
+export async function isLinkedElsewhere(documentId: string, share: SharedEntity): Promise<boolean> {
   const other = await db.getFirstAsync<{ id: string }>(
     `SELECT id FROM document_entities
      WHERE document_id = ? AND NOT (entity_type = ? AND entity_id = ?) LIMIT 1`,
@@ -145,9 +146,11 @@ async function isLinkedElsewhere(documentId: string, share: SharedEntity): Promi
 
 /**
  * Participant: owner-ul a șters entitatea „și la ei". Șterge entitatea pe aceeași
- * cale ca o ștergere locală, plus documentele legate DOAR de ea (cu pagini,
- * fișiere, remindere). Un document legat și de altă entitate rămâne, doar dezlegat.
- * Fără entitate locală nu face nimic, deci se poate relua la fiecare sync.
+ * cale ca o ștergere locală, plus documentele partajate legate DOAR de ea (cu pagini,
+ * fișiere, remindere). Un document legat și de altă entitate rămâne, doar dezlegat, la
+ * fel ca unul adăugat de participant și niciodată trimis. O persoană cu dosar medical
+ * făcut pe telefonul ăsta rămâne: dosarul nu se partajează, deci n-ar mai fi nicăieri.
+ * Se poate relua la fiecare sync.
  *
  * Rândul trebuie să fie deja marcat `owner_deleted_at`: altfel ștergerile locale
  * ar găsi zona activă și ar încerca să le trimită owner-ului.
@@ -172,9 +175,14 @@ export async function purgeOwnerDeletedEntity(share: SharedEntity): Promise<void
   );
   const exclusive: string[] = [];
   for (const doc of linked) {
+    if (!(await getCloudRecord(share.zone_name, doc.id))) continue;
     if (!(await isLinkedElsewhere(doc.id, share))) exclusive.push(doc.id);
   }
 
-  await DELETE_ENTITY[share.entity_type as ShareableEntityType](share.entity_id);
+  const hasDossier =
+    share.entity_type === 'person' && !!(await getMedicalRecordByPersonId(share.entity_id));
+  if (!hasDossier) {
+    await DELETE_ENTITY[share.entity_type as ShareableEntityType](share.entity_id);
+  }
   for (const id of exclusive) await deleteDocument(id);
 }

@@ -6,6 +6,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { DatePickerField } from '@/components/DatePickerField';
 import { dark, light, primary } from '@/theme/colors';
 import { computeFuelIntervalStats, type FuelIntervalStats } from '@/services/fuel';
+import { toLocalIso, todayIso } from '@/services/localDate';
 
 type RangeKey = 'all' | '30d' | '90d' | '6m' | '12m' | 'ytd' | 'custom';
 
@@ -24,10 +25,6 @@ const RANGE_OPTIONS: RangeOption[] = [
   { key: 'custom', label: 'Personalizat' },
 ];
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function rangeFromKey(key: RangeKey): string | undefined {
   if (key === 'all') return undefined;
   const d = new Date();
@@ -38,7 +35,7 @@ function rangeFromKey(key: RangeKey): string | undefined {
   else if (key === '90d') d.setDate(d.getDate() - 90);
   else if (key === '6m') d.setMonth(d.getMonth() - 6);
   else if (key === '12m') d.setMonth(d.getMonth() - 12);
-  return d.toISOString().slice(0, 10);
+  return toLocalIso(d);
 }
 
 function formatRO(date: string): string {

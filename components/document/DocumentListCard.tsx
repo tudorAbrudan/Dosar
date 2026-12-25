@@ -8,14 +8,14 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Text } from '@/components/Themed';
 import Colors from '@/constants/Colors';
-import { primary, primaryTint, statusColors } from '@/theme/colors';
+import { onPrimary, primary, primaryTint, statusColors } from '@/theme/colors';
 import { DOC_ICON_BG, DOC_ICON_COLOR } from '@/theme/docTypeColors';
 import { DOC_ICON } from '@/theme/docTypeIcons';
 import { iconColors } from '@/theme/iconColors';
 import { MEDICAL_DOC_TYPES, type Document } from '@/types';
 import { getDocumentIdentifier, formatDocDateRoShort } from '@/services/documentIdentifier';
 import type { SearchSnippet } from '@/services/documentSearch';
-import { EXPIRING_SOON_DAYS } from '@/services/expiry';
+import { EXPIRING_SOON_DAYS, daysUntilExpiry, expiryBadgeLabel } from '@/services/expiry';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -30,17 +30,10 @@ const ENTITY_ICON: Record<string, IoniconName> = {
 
 function getExpiryInfo(doc: Document): { label: string; bg: string; fg: string } | null {
   if (!doc.expiry_date) return null;
-  const exp = new Date(doc.expiry_date).getTime();
-  const now = Date.now();
-  const daysLeft = Math.ceil((exp - now) / (24 * 60 * 60 * 1000));
-
-  if (daysLeft < 0) {
-    // eslint-disable-next-line local-rules/no-hardcoded-hex-colors
-    return { label: 'Expirat', bg: statusColors.critical, fg: '#fff' };
-  }
+  const daysLeft = daysUntilExpiry(doc.expiry_date);
   if (daysLeft <= EXPIRING_SOON_DAYS) {
-    // eslint-disable-next-line local-rules/no-hardcoded-hex-colors
-    return { label: `${daysLeft}z`, bg: statusColors.warning, fg: '#fff' };
+    const bg = daysLeft <= 0 ? statusColors.critical : statusColors.warning;
+    return { label: expiryBadgeLabel(daysLeft), bg, fg: onPrimary };
   }
   const date = new Date(doc.expiry_date);
   const label = date.toLocaleDateString('ro-RO', { month: 'short', year: 'numeric' });

@@ -867,6 +867,9 @@ safeAlterTable("ALTER TABLE shared_entities ADD COLUMN permission TEXT NOT NULL 
 safeAlterTable('ALTER TABLE shared_entities ADD COLUMN last_synced_at TEXT');
 safeAlterTable('ALTER TABLE shared_entities ADD COLUMN last_sync_error TEXT');
 safeAlterTable('ALTER TABLE cloud_records ADD COLUMN file_hash TEXT');
+// JSON cu câmpurile documentului la ultima sincronizare. Fără el nu se vede ce s-a schimbat
+// pe telefonul ăsta și ce e doar o copie rămasă în urmă (vezi `changedSince`).
+safeAlterTable('ALTER TABLE cloud_records ADD COLUMN synced_fields TEXT');
 safeAlterTable("ALTER TABLE pending_share_pushes ADD COLUMN kind TEXT NOT NULL DEFAULT 'document'");
 
 // Migrare: nume afișabil al owner-ului unui share primit (din CKUserIdentity),

@@ -64,10 +64,7 @@ export function DocTypePicker({
   return (
     <View>
       <Text style={[styles.label, { color: C.text }]}>Tip document</Text>
-      <Pressable
-        style={[styles.toggleRow, { borderColor: C.border }]}
-        onPress={onToggleExpanded}
-      >
+      <Pressable style={[styles.toggleRow, { borderColor: C.border }]} onPress={onToggleExpanded}>
         <Text style={[styles.toggleCurrent, { color: C.text }]}>{currentLabel}</Text>
         <Text style={[styles.toggleChevron, { color: C.textSecondary }]}>
           {expanded ? '▲' : '▼ Schimbă'}
@@ -88,19 +85,11 @@ export function DocTypePicker({
               return (
                 <Pressable
                   key={value}
-                  style={[
-                    styles.chip,
-                    { borderColor: C.border },
-                    active && styles.chipActive,
-                  ]}
+                  style={[styles.chip, { borderColor: C.border }, active && styles.chipActive]}
                   onPress={() => onSelectStandard(value)}
                 >
                   <Text
-                    style={[
-                      styles.chipText,
-                      { color: C.text },
-                      active && styles.chipTextActive,
-                    ]}
+                    style={[styles.chipText, { color: C.text }, active && styles.chipTextActive]}
                   >
                     {label}
                   </Text>
@@ -112,19 +101,11 @@ export function DocTypePicker({
               return (
                 <Pressable
                   key={ct.id}
-                  style={[
-                    styles.chip,
-                    { borderColor: C.border },
-                    active && styles.chipActive,
-                  ]}
+                  style={[styles.chip, { borderColor: C.border }, active && styles.chipActive]}
                   onPress={() => onSelectCustom(ct.id)}
                 >
                   <Text
-                    style={[
-                      styles.chipText,
-                      { color: C.text },
-                      active && styles.chipTextActive,
-                    ]}
+                    style={[styles.chipText, { color: C.text }, active && styles.chipTextActive]}
                   >
                     {ct.name}
                   </Text>

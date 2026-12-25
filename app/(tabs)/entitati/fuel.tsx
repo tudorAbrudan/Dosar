@@ -27,13 +27,10 @@ import { renderPdfFirstPageForVision } from '@/services/pdfOcr';
 import { mapFuelReceiptWithAi, mergeFuelResults, type FuelAiResult } from '@/services/aiOcrMapper';
 import { getScanAiAccess } from '@/services/aiGuard';
 import { scanDocumentPages } from '@/services/documentScanner';
+import { todayIso } from '@/services/localDate';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { FuelRecord, FuelStats } from '@/services/fuel';
 import { ensurePhotoLibraryAccess, pickDocument, pickImages } from '@/services/pickers';
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export default function FuelScreen() {
   const { vehicleId, vehicleName } = useLocalSearchParams<{

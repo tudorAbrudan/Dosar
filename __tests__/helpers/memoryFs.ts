@@ -95,7 +95,7 @@ class MemoryHandle {
 }
 
 class MemoryFile {
-  constructor(readonly uri: string) {}
+  constructor(public uri: string) {}
   get exists() {
     return files.has(this.uri);
   }
@@ -113,6 +113,12 @@ class MemoryFile {
   }
   delete() {
     files.delete(this.uri);
+  }
+  move(to: MemoryFile) {
+    if (to.exists) throw new Error(`există deja: ${to.uri}`);
+    files.set(to.uri, get(this.uri));
+    files.delete(this.uri);
+    this.uri = to.uri;
   }
   open() {
     get(this.uri);

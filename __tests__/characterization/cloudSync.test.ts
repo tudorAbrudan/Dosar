@@ -47,9 +47,9 @@ beforeAll(() => {
 
 function resetSchema(): void {
   // Vezi nota din db.test.ts despre DELETE vs DROP — folosim DELETE pentru stabilitate.
-  const tables = testDb._raw
-    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-    .all() as { name: string }[];
+  const tables = testDb._raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as {
+    name: string;
+  }[];
   testDb._raw.pragma('foreign_keys = OFF');
   for (const t of tables) {
     if (t.name.startsWith('sqlite_')) continue;
@@ -302,10 +302,9 @@ describe('cloud rename-move reconcile', () => {
     const row = await db.getFirstAsync<{
       uploaded_at: number | null;
       uploaded_remote_path: string | null;
-    }>(
-      'SELECT uploaded_at, uploaded_remote_path FROM pending_uploads WHERE file_path = ?',
-      ['documents/a.jpg']
-    );
+    }>('SELECT uploaded_at, uploaded_remote_path FROM pending_uploads WHERE file_path = ?', [
+      'documents/a.jpg',
+    ]);
     // Re-queued for move; old location preserved so processOne grace-deletes it.
     expect(row?.uploaded_at).toBeNull();
     expect(row?.uploaded_remote_path).toBe('Dacia/RCA/a.jpg');

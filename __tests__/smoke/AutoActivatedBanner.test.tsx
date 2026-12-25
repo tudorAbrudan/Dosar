@@ -10,9 +10,7 @@ describe('AutoActivatedBanner', () => {
 
   it('apelează onDismiss la tap pe X', () => {
     const onDismiss = jest.fn();
-    const { getByLabelText } = render(
-      <AutoActivatedBanner type="buletin" onDismiss={onDismiss} />
-    );
+    const { getByLabelText } = render(<AutoActivatedBanner type="buletin" onDismiss={onDismiss} />);
     fireEvent.press(getByLabelText('Închide notificarea'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });

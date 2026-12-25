@@ -243,7 +243,18 @@ Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaug�
   },
   {
     title: `Trimiterea unei entități ca fișier (iPhone și Android)`,
-    keywords: ['partaj', 'trimit', 'trimis', 'pachet', 'fisier', 'zip', 'android', 'iphone', 'cod', 'famili'],
+    keywords: [
+      'partaj',
+      'trimit',
+      'trimis',
+      'pachet',
+      'fisier',
+      'zip',
+      'android',
+      'iphone',
+      'cod',
+      'famili',
+    ],
     body: `O persoană, un vehicul, o proprietate, un animal sau o firmă se pot trimite, cu documentele legate, într-un singur fișier, pe orice telefon: iPhone sau Android, prin WhatsApp, e-mail sau altă aplicație.
 
 - **Trimite ca fișier:** deschide entitatea → iconița de partajare din dreapta sus; sau Setări → „Partajare entități" → „Partajează" / „Trimite" lângă entitate.
@@ -259,7 +270,7 @@ Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaug�
 
 **Ștergerea unei entități partajate:** aplicația întreabă ce se întâmplă cu copia celorlalți.
 - „Șterge doar la mine": partajarea se oprește ca la „Revocă", ceilalți își păstrează copia și văd mesajul.
-- „Șterge și la ei": entitatea dispare și de pe telefoanele lor, împreună cu documentele primite prin ea (un document legat și de altă entitate de-a lor rămâne). Documentele tale rămân la tine. Cei care primesc ștergerea văd un mesaj la deschiderea aplicației.
+- „Șterge și la ei": entitatea dispare și de pe telefoanele lor, împreună cu documentele primite prin ea (un document legat și de altă entitate de-a lor rămâne, la fel ca unul adăugat doar pe telefonul lor; rămâne și o persoană căreia i-au făcut dosar medical). Documentele tale rămân la tine. Cei care primesc ștergerea văd un mesaj la deschiderea aplicației.
 
 **Confirmări:** după „Șterge și la ei" sau o oprire, partajarea rămâne deschisă până confirmă toți cei care o aveau (confirmă = deschid aplicația și apasă OK pe mesaj), cel mult 30 de zile, apoi se închide singură. Între timp apare în Partajare la „Se șterg la ceilalți" sau „Partajări oprite", cu cine a confirmat și cine nu încă, plus „Oprește acum". Cine n-a confirmat până la închidere își păstrează copia, fără mesaj. Cine intră pe link după oprire nu mai primește entitatea.`,
   },
@@ -271,10 +282,10 @@ Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaug�
 - **Activare:** Setări → „iCloud Backup" → comutator „Backup automat iCloud", sau direct în Onboarding (pasul „Backup automat").
 - **Starea dintr-o privire:** în Setări → „Backup și restaurare", rândul „iCloud Backup" arată dacă backup-ul e activ (cu data ultimului backup de pe acest telefon), oprit sau blocat (iCloud inaccesibil, parolă de criptare necesară).
 - **Cum funcționează:** la salvarea unui document nou, fișierul e urcat imediat printr-o coadă cu retry. La trecerea aplicației în background, dacă au existat modificări, manifestul (DB) e urcat. Periodic (săptămânal default; configurabil zilnic / la 3 zile / săptămânal / lunar / off), se face un snapshot stamped și se aplică retenție (default 4 snapshots păstrate).
-- **Restore pe device nou:** instalează Dosar pe noul iPhone cu același Apple ID. La onboarding, app-ul detectează backup-ul existent și propune restaurarea. Toate documentele și fișierele revin în câteva minute.
+- **Restore pe device nou:** instalează Dosar pe noul iPhone cu același Apple ID. La onboarding, app-ul detectează backup-ul existent și propune restaurarea. Toate documentele și fișierele revin în câteva minute. Dacă unele fișiere nu se pot descărca, aplicația spune câte și le aduce singură la următoarele deschideri, cât timp backup-ul automat e pornit.
 - **Detectare cross-device:** la deschiderea aplicației, dacă pe iCloud există un manifest mai nou decât cel local (modificat pe alt device), apare un banner pe Home: „Backup mai nou pe iCloud". Banner-ul poate fi închis (ignorat).
 - **Criptare opțională cu parolă:** din Setări → „iCloud Backup" → secțiunea „Criptare backup". AES-256-GCM cu cheie derivată din parolă (PBKDF2). La activare, fișierele deja urcate se recriptează la următoarea sincronizare (pornește automat). Atenție: dacă parola se uită, backup-ul devine inutilizabil; nu există recuperare.
-- **Coexistă cu backup manual ZIP:** opțiunea de export ZIP din Setări (pentru Drive / oriunde) rămâne disponibilă în paralel cu backup-ul automat.
+- **Coexistă cu backup manual ZIP:** opțiunea de export ZIP din Setări (pentru Drive / oriunde) rămâne disponibilă în paralel cu backup-ul automat. Importul unui ZIP adaugă doar ce lipsește de pe telefon, nu schimbă ce există deja.
 - **Disponibilitate:** doar pe iOS cu iCloud Drive activ în Setări iOS și logat la Apple ID. Pe Android funcționează doar export ZIP manual.
 - **Schimbi iPhone-ul cu un Android (sau invers):** Setări → „Backup și restaurare" → „Copie manuală (fișier ZIP)" → „Exportă", muți fișierul pe telefonul nou, apoi „Importă" din același loc. Vin toate datele, inclusiv dosarele medicale; fișierul nu e criptat, deci păstrează-l în siguranță.`,
   },
@@ -324,6 +335,24 @@ Reminderele medicale apar doar dacă ai cel puțin un dosar medical activ. La fi
 Tap pe orice reminder din Expirări te duce la documentul sursă. Pentru a anula un reminder medical, deschide documentul respectiv și folosește butonul „Șterge reminder" — se va șterge automat și din calendar.`,
   },
   {
+    title: `Blocarea aplicației și ștergerea datelor`,
+    keywords: [
+      'pin',
+      'blocat',
+      'blocare',
+      'debloc',
+      'amprent',
+      'face id',
+      'parola',
+      'sterg toate',
+      'stergere',
+    ],
+    body: `- **Blocare cu PIN sau biometrie:** Setări → „Securitate" → „Blocare aplicație". Aplicația se blochează la fiecare ieșire.
+- **PIN greșit:** după 5 încercări greșite aplicația cere o pauză (30 de secunde, apoi tot mai lungă, până la o oră). Deblocarea biometrică merge și în timpul pauzei.
+- **PIN uitat:** se deblochează biometric, apoi se oprește și se repornește blocarea cu un PIN nou. Fără biometrie rămâne doar reinstalarea aplicației, care șterge datele de pe telefon, apoi restaurarea unui backup.
+- **„Șterge toate datele"** (Setări): șterge definitiv datele de pe telefon, inclusiv fișierele și copiile exportate rămase în aplicație. Backup-ul din iCloud și fișierele trimise deja în altă parte rămân.`,
+  },
+  {
     title: `Dosar medical`,
     keywords: ['medical', 'analiz', 'doctor', 'reteta', 'sanatate'],
     body: `- Entitate "Dosar medical" 1:1 cu o persoană. Stochează observații extrase din analize, vaccinuri, rețete, scrisori medicale, imagistică.
@@ -359,7 +388,7 @@ export function buildAppKnowledge(question?: string): string {
 **Tipuri de documente:**
 ${buildDocTypesList()}
 
-**Funcții:** scanner nativ multi-pagină + OCR on-device, notificări expirare, remindere în calendar iOS, backup automat în iCloud + export manual ZIP, blocare Face ID/PIN, detecție automată duplicate, câmp „Notă privată" per document pentru date sensibile (CVV/PIN/parole) care NU ajunge niciodată la AI, reminder mentenanță vehicule (km sau timp) cu sincronizare calendar, secțiune „De completat" pe Home cu sugestii pentru date incomplete, primire fișiere prin Share sheet iOS (din Photos/Files/Safari alegi Share → Dosar și poza sau PDF-ul ajunge direct în ecranul Adaugă document).`;
+**Funcții:** scanner nativ multi-pagină + OCR on-device, notificări expirare, remindere în calendarul telefonului, backup automat în iCloud (doar pe iPhone) + export manual ZIP, blocare biometrică sau cu PIN, detecție automată duplicate, câmp „Notă privată" per document pentru date sensibile (CVV/PIN/parole) care NU ajunge niciodată la AI, reminder mentenanță vehicule (km sau timp) cu sincronizare calendar, secțiune „De completat" pe Home cu sugestii pentru date incomplete, primire fișiere din alte aplicații (din galerie, fișiere sau browser alegi „Distribuie” → Dosar și poza sau PDF-ul ajunge direct în ecranul Adaugă document).`;
 
   const norm = (question ?? '')
     .toLowerCase()

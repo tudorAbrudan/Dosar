@@ -18,7 +18,7 @@
  */
 
 import { SheetHeader } from '@/components/ui/SheetHeader';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image as RNImage, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { cropPerspective, detectCorners } from '@/modules/expo-perspective-crop/src';
@@ -48,16 +48,27 @@ export default function CropperScreen() {
   const [corners, setCorners] = useState<Quadrilateral | null>(null);
   const [detecting, setDetecting] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+
+  const finishedRef = useRef(false);
 
   const finish = useCallback(
     (resultUri: string | null) => {
-      if (done) return;
-      setDone(true);
+      if (finishedRef.current) return;
+      finishedRef.current = true;
       if (requestId) resolveCropper(requestId, resultUri);
       router.back();
     },
-    [done, requestId]
+    [requestId]
+  );
+
+  // „Înapoi” din sistem (Android) închide ecranul fără `finish`: apelantul ar aștepta la
+  // nesfârșit poza, cu butonul „Adaugă” blocat. Ieșirea fără rezultat = anulare.
+  useEffect(
+    () => () => {
+      finishedRef.current = true;
+      if (requestId) resolveCropper(requestId, null);
+    },
+    [requestId]
   );
 
   useEffect(() => {
@@ -130,6 +141,7 @@ export default function CropperScreen() {
       });
       finish(result.uri);
     } catch (e) {
+      if (finishedRef.current) return;
       setBusy(false);
       Alert.alert('Eroare', e instanceof Error ? e.message : 'Nu s-a putut decupa imaginea.');
     }

@@ -1,15 +1,16 @@
-import * as FileSystem from 'expo-file-system/legacy';
-
 import { FEATURES } from '@/constants/platformFeatures';
+import { MEDICAL_DOC_TYPES } from '@/types';
 import type { DocumentEntityLink, EntityType } from '@/types';
 
 import {
   MAIN_FILE_KEY,
   PAGE_FILE_KEY,
   PAGE_RECORD_TYPE,
+  changedSince,
   docWithPagesToPushRecords,
   entityToPushRecord,
   isStoppedRoot,
+  mergeFields,
   pageRecordName,
   pageRecordPrefix,
   parseFetchedRecords,
@@ -22,11 +23,13 @@ import {
   trackShareWork,
 } from './importState';
 import { db } from './db';
-import { getDocumentById } from './documents';
+import { runInTransaction } from './dbTransaction';
+import { deleteUnreferencedFiles, getDocumentById } from './documents';
+import { computeFileHash } from './fileHash';
 import { toFileUri } from './fileUtils';
 import { upsertReceivedEntity } from './receivedEntity';
 import {
-  removeSharedFiles,
+  repairDuplicatedSharedPages,
   repairSharedFileExtensions,
   replacedSharedFile,
   storeSharedAsset,
@@ -67,6 +70,7 @@ import { SHAREABLE_ENTITY_TYPES, parseZoneName, shareEntityTable, zoneNameFor } 
 import {
   enqueueZoneTeardown,
   getUnrevokedShares,
+  isLinkedElsewhere,
   markOwnerDeleted,
   markShareDeleteSent,
 } from './shareDeletion';
@@ -212,6 +216,7 @@ export async function shareEntity(
         localTable: 'documents',
         localId: doc.recordName,
         changeTag: succeeded[doc.recordName],
+        syncedFields: doc.fields,
       });
       // Hash bookkeeping pentru push-urile incrementale viitoare (skip CKAsset la
       // fișier neschimbat) — vezi shareableDocToPushRecord (cloudShareMapping.ts).
@@ -722,6 +727,9 @@ async function flushZoneGroup(rows: PendingSharePush[]): Promise<void> {
   // Rând din coadă → recordurile de pagină trimise pentru el. Un document e
   // „reușit" doar dacă au reușit ȘI paginile lui; altfel rândul rămâne în coadă.
   const pageRecordsByRow = new Map<number, string[]>();
+  // Documente devenite medicale: pleacă o ștergere, deci și evidența lor se șterge.
+  const withdrawn = new Set<number>();
+  const syncedFieldsByRow = new Map<number, Record<string, string>>();
 
   for (const row of rows) {
     if (row.op === 'delete') {
@@ -760,11 +768,13 @@ async function flushZoneGroup(rows: PendingSharePush[]): Promise<void> {
       const shareable =
         doc && !(await isAttachedToMedicalRecord(doc.id)) ? toShareableDocument(doc) : null;
       if (!shareable) {
-        // documentul a dispărut local sau a devenit medical între timp — tombstone
-        // doar dacă exista deja pe server, altfel nu inventăm un delete pentru
-        // ceva ce n-a fost niciodată pushuit.
+        // Documentul a dispărut local sau a devenit medical între timp. Owner-ul îl
+        // retrage de pe server, dacă ajunsese acolo. Participantul nu trimite nimic:
+        // l-a trecut la medical doar pe telefonul lui, iar o ștergere din zonă ar
+        // șterge originalul owner-ului.
         const wasSynced = await getCloudRecord(zoneName, row.record_name);
-        if (wasSynced) {
+        if (wasSynced && scope === 'private') {
+          withdrawn.add(row.id);
           deletions.push(row.record_name);
           const pages = await getCloudRecordsByPrefix(zoneName, pageRecordPrefix(row.record_name));
           deletions.push(...pages.map(p => p.record_name));
@@ -776,8 +786,19 @@ async function flushZoneGroup(rows: PendingSharePush[]): Promise<void> {
         continue;
       }
       const existing = await getCloudRecord(zoneName, row.record_name);
-      const mainUnchanged = !!doc!.file_hash && doc!.file_hash === existing?.file_hash;
+      // Fără fișier local și fără urmă că ar fi existat vreodată aici: cel de pe server rămâne.
+      const mainUnchanged = shareable.mainFilePath
+        ? !!doc!.file_hash && doc!.file_hash === existing?.file_hash
+        : !!existing && !existing.file_hash;
       const docRecords = docWithPagesToPushRecords(shareable, rel => toFileUri(rel), mainUnchanged);
+      syncedFieldsByRow.set(row.id, shareable.fields);
+      if (existing?.synced_fields) {
+        const change = changedSince(shareable.fields, existing.synced_fields);
+        docRecords[0].fields = change.fields;
+        docRecords[0].cleared = change.cleared;
+        // Doar diferențele: dacă recordul nu mai e pe server, ar ieși un document ciuntit.
+        docRecords[0].mustExist = true;
+      }
       records.push(...docRecords);
       const pageNames = docRecords.slice(1).map(r => r.recordName);
       pageRecordsByRow.set(row.id, pageNames);
@@ -815,11 +836,20 @@ async function flushZoneGroup(rows: PendingSharePush[]): Promise<void> {
       const pageNames = pageRecordsByRow.get(row.id) ?? [];
       const errorMsg = failed[row.record_name] ?? pageNames.map(n => failed[n]).find(Boolean);
       if (errorMsg) {
+        if (row.kind === 'document' && failed[row.record_name] === 'record-missing') {
+          // Șters de pe server între timp. Owner-ul îl retrimite întreg la următorul
+          // sync; la participant urmează ștergerea lui, prin pull.
+          await deleteCloudRecord(zoneName, row.record_name);
+          if (scope === 'shared') {
+            await deleteSharePush(row.id);
+            continue;
+          }
+        }
         await bumpSharePushAttempt(row.id, errorMsg);
         continue;
       }
       await deleteSharePush(row.id);
-      if (row.op === 'delete') {
+      if (row.op === 'delete' || withdrawn.has(row.id)) {
         await deleteCloudRecord(zoneName, row.record_name);
         if (row.kind === 'entity') await markShareDeleteSent(zoneName);
         continue;
@@ -849,10 +879,11 @@ async function flushZoneGroup(rows: PendingSharePush[]): Promise<void> {
             : 'documents',
         localId: row.record_name,
         changeTag,
+        syncedFields: syncedFieldsByRow.get(row.id),
       });
       if (row.kind === 'document') {
         const doc = await getDocumentById(row.record_name);
-        if (doc?.file_hash) await setCloudRecordFileHash(zoneName, row.record_name, doc.file_hash);
+        if (doc) await setCloudRecordFileHash(zoneName, row.record_name, doc.file_hash ?? null);
       }
     }
   } catch (e) {
@@ -895,6 +926,7 @@ async function runSyncSharedEntities(): Promise<void> {
   if (!(await isCloudKitAvailable())) return;
 
   await repairSharedFileExtensions();
+  await repairDuplicatedSharedPages();
 
   // Întâi înregistrează zonele nou-acceptate/dispărute.
   await reconcileParticipantShares();
@@ -1046,22 +1078,83 @@ async function syncOneZone(share: SharedEntity): Promise<void> {
     ownerName: share.owner_name,
     sinceToken,
   });
+  // Copierea fișierelor durează și poate eșua (spațiu): înaintea tranzacției, ca un eșec
+  // să nu anuleze și ce salvează userul între timp pe aceeași conexiune.
+  const stored = await storeFetchedFiles(share, records);
   // Apply + token în ACEEAȘI tranzacție SQLite — crash mid-apply nu pierde
   // schimbări (tokenul avansează doar împreună cu datele).
-  const replaced: string[] = [];
-  await db.withTransactionAsync(async () => {
-    replaced.push(...(await applyFetchedRecords(share, records)));
-    await applyDeletions(share, deletedRecordNames);
+  const obsolete: string[] = [];
+  await runInTransaction(async () => {
+    obsolete.push(...(await applyFetchedRecords(share, records, stored)));
+    obsolete.push(...(await applyDeletions(share, deletedRecordNames)));
     await setZoneChangeToken(share.zone_name, newToken);
   });
   // Abia după commit: un rollback lasă rândurile spre fișierele vechi.
-  await removeSharedFiles(replaced);
+  await deleteUnreferencedFiles(obsolete);
+}
+
+/** Fișierul unui record primit: unde e pe disc și ce conține. */
+interface StoredFile {
+  path: string;
+  hash: string | null;
+}
+
+/**
+ * Pune pe disc fișierele recordurilor noi. Orice editare re-trimite toate paginile, deci
+ * un fișier identic cu cel de pe telefon rămâne unde e: altfel paginile proprii ale
+ * owner-ului erau înlocuite cu copii.
+ */
+async function storeFetchedFiles(
+  share: SharedEntity,
+  records: FetchedRecord[]
+): Promise<Map<string, StoredFile>> {
+  const stored = new Map<string, StoredFile>();
+  const { documents, pages } = parseFetchedRecords(records);
+  for (const rec of [...documents, ...pages]) {
+    const key = rec.recordType === PAGE_RECORD_TYPE ? PAGE_FILE_KEY : MAIN_FILE_KEY;
+    const asset = rec.assets.find(a => a.key === key);
+    if (!asset || !(await shouldApplyRecord(share.zone_name, rec))) continue;
+    const current =
+      rec.recordType === PAGE_RECORD_TYPE
+        ? await findLocalPage(rec)
+        : await db.getFirstAsync<{ file_path: string | null }>(
+            'SELECT file_path FROM documents WHERE id = ?',
+            [rec.recordName]
+          );
+    const hash = await computeFileHash(toFileUri(asset.path));
+    const keep =
+      hash && current?.file_path && (await computeFileHash(toFileUri(current.file_path))) === hash
+        ? current.file_path
+        : null;
+    stored.set(rec.recordName, {
+      path: keep ?? (await storeSharedAsset(share.zone_name, rec.recordName, asset)),
+      hash,
+    });
+  }
+  return stored;
+}
+
+/**
+ * Rândul local al unei pagini primite. Pe telefonul unde a fost creată are ID-ul simplu,
+ * nu numele recordului; căutată doar după nume, apărea a doua oară după orice editare
+ * făcută de celălalt.
+ */
+function findLocalPage(
+  rec: Pick<FetchedRecord, 'recordName'>
+): Promise<{ id: string; file_path: string } | null> {
+  return db.getFirstAsync<{ id: string; file_path: string }>(
+    `SELECT id, file_path FROM document_pages
+     WHERE id = ? OR document_id || '__p__' || id = ?
+     ORDER BY id = ? LIMIT 1`,
+    [rec.recordName, rec.recordName, rec.recordName]
+  );
 }
 
 /** Întoarce copiile din `shared/` pe care recordurile primite le-au înlocuit. */
 async function applyFetchedRecords(
   share: SharedEntity,
-  records: FetchedRecord[]
+  records: FetchedRecord[],
+  stored: Map<string, StoredFile>
 ): Promise<string[]> {
   const replaced: string[] = [];
   const { entity, documents, pages } = parseFetchedRecords(records);
@@ -1083,22 +1176,28 @@ async function applyFetchedRecords(
     );
   }
   for (const doc of documents) {
-    if (!(await shouldApplyRecord(share.zone_name, doc))) continue;
-    const oldPath = await applyDocumentRow(share, doc);
+    if (!(await shouldApplyRecord(share.zone_name, doc))) {
+      await applyMissedFields(share, doc);
+      continue;
+    }
+    const file = stored.get(doc.recordName);
+    const oldPath = await applyDocumentRow(share, doc, file);
     if (oldPath) replaced.push(oldPath);
     await rememberAppliedRecord(
       share.zone_name,
       doc.recordName,
       'document',
       'documents',
-      doc.changeTag
+      doc.changeTag,
+      serverDocFields(doc)
     );
+    await setCloudRecordFileHash(share.zone_name, doc.recordName, file?.hash ?? null);
   }
   // Paginile pot sosi înaintea documentului lor (batch-uri diferite);
   // `document_pages.document_id` n-are FK, deci ordinea nu contează.
   for (const page of pages) {
     if (!(await shouldApplyRecord(share.zone_name, page))) continue;
-    const oldPath = await applyPageRow(share, page);
+    const oldPath = await applyPageRow(page, stored.get(page.recordName)?.path);
     if (oldPath) replaced.push(oldPath);
     await rememberAppliedRecord(
       share.zone_name,
@@ -1130,7 +1229,8 @@ async function rememberAppliedRecord(
   recordName: string,
   recordType: string,
   localTable: string,
-  changeTag: string
+  changeTag: string,
+  syncedFields?: Record<string, string>
 ): Promise<void> {
   await upsertCloudRecord({
     zoneName,
@@ -1139,38 +1239,94 @@ async function rememberAppliedRecord(
     localTable,
     localId: recordName,
     changeTag,
+    syncedFields,
   });
+}
+
+/** Câmpurile cu valoare ale unui document primit; golirea ajunge pe server ca șir gol. */
+function serverDocFields(rec: FetchedRecord): Record<string, string> {
+  return Object.fromEntries(Object.entries(rec.fields).filter(([, v]) => v !== ''));
+}
+
+/**
+ * Câmpurile de scris local pentru un document primit: ce s-a editat pe telefonul ăsta și
+ * n-a plecat încă rămâne. `null` = documentul a devenit medical aici și nu se mai atinge
+ * (tipul primit l-ar scoate de sub protecția documentelor medicale).
+ */
+async function fieldsToApply(
+  share: SharedEntity,
+  rec: FetchedRecord
+): Promise<Record<string, string> | null> {
+  const server = serverDocFields(rec);
+  if (share.role === 'participant' && share.permission !== 'readwrite') return server;
+  const doc = await getDocumentById(rec.recordName);
+  if (!doc) return server;
+  if (MEDICAL_DOC_TYPES.has(doc.type)) return null;
+  const synced = (await getCloudRecord(share.zone_name, rec.recordName))?.synced_fields;
+  const local = toShareableDocument(doc)?.fields;
+  return synced && local ? mergeFields(server, local, synced) : server;
+}
+
+const DOC_FIELD_COLUMNS = ['type', 'issue_date', 'expiry_date', 'note', 'metadata'] as const;
+
+/**
+ * Recordul are eticheta ultimului nostru push, dar push-ul a trimis doar ce am schimbat
+ * noi: dacă celălalt editase între timp alt câmp, valoarea lui se vede abia aici.
+ */
+async function applyMissedFields(share: SharedEntity, rec: FetchedRecord): Promise<void> {
+  const existing = await getCloudRecord(share.zone_name, rec.recordName);
+  if (!existing?.synced_fields) return;
+  const server = serverDocFields(rec);
+  if (DOC_FIELD_COLUMNS.every(c => server[c] === existing.synced_fields?.[c])) return;
+  const f = await fieldsToApply(share, rec);
+  if (!f) return;
+  await db.runAsync(
+    'UPDATE documents SET type = ?, issue_date = ?, expiry_date = ?, note = ?, metadata = ? WHERE id = ?',
+    [...DOC_FIELD_COLUMNS.map(c => f[c] ?? (c === 'type' ? 'altul' : null)), rec.recordName]
+  );
+  await rememberAppliedRecord(
+    share.zone_name,
+    rec.recordName,
+    'document',
+    'documents',
+    rec.changeTag,
+    server
+  );
 }
 
 /**
  * Upsert NON-DESTRUCTIV pe documente — `custom_type_id`, `card_id`, `company_id`,
- * `auto_delete`, `ocr_text`, `file_hash`, `private_notes`, `calendar_event_id`,
+ * `auto_delete`, `ocr_text`, `private_notes`, `calendar_event_id`,
  * `ai_summary` etc. rămân intacte la participant. `INSERT OR REPLACE` ar
  * null-ui aceste coloane ȘI CASCADE-șterge copiii (reminders.document_id
  * ON DELETE CASCADE) — regresie descrisă în plan, decizia 4.
  */
-async function applyDocumentRow(share: SharedEntity, rec: FetchedRecord): Promise<string | null> {
-  const mainAsset = rec.assets.find(a => a.key === MAIN_FILE_KEY);
-  const mainRel = mainAsset
-    ? await storeSharedAsset(share.zone_name, rec.recordName, mainAsset)
-    : null;
+async function applyDocumentRow(
+  share: SharedEntity,
+  rec: FetchedRecord,
+  file: StoredFile | undefined
+): Promise<string | null> {
+  const f = await fieldsToApply(share, rec);
+  if (!f) return null;
+  const mainRel = file?.path ?? null;
   const previous = await db.getFirstAsync<{ file_path: string | null }>(
     'SELECT file_path FROM documents WHERE id = ?',
     [rec.recordName]
   );
 
-  const f = rec.fields;
   const createdAt = f.created_at ?? new Date().toISOString();
   await db.runAsync(
-    `INSERT INTO documents (id, type, issue_date, expiry_date, note, metadata, file_path, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO documents
+       (id, type, issue_date, expiry_date, note, metadata, file_path, file_hash, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        type = excluded.type,
        issue_date = excluded.issue_date,
        expiry_date = excluded.expiry_date,
        note = excluded.note,
        metadata = excluded.metadata,
-       file_path = excluded.file_path`,
+       file_path = excluded.file_path,
+       file_hash = excluded.file_hash`,
     [
       rec.recordName,
       f.type || 'altul',
@@ -1179,6 +1335,7 @@ async function applyDocumentRow(share: SharedEntity, rec: FetchedRecord): Promis
       f.note || null,
       f.metadata || null,
       mainRel,
+      file?.hash ?? null,
       createdAt,
     ]
   );
@@ -1208,17 +1365,12 @@ async function applyDocumentRow(share: SharedEntity, rec: FetchedRecord): Promis
  * nu delete-all-and-reinsert ca înainte: paginile sunt acum recorduri
  * independente, care pot sosi câte una, în orice ordine, fără documentul lor.
  */
-async function applyPageRow(share: SharedEntity, rec: FetchedRecord): Promise<string | null> {
+async function applyPageRow(rec: FetchedRecord, path: string | undefined): Promise<string | null> {
   const documentId = rec.fields.document_id;
-  if (!documentId) return null; // payload incomplet — nu inventăm o pagină orfană
-  const asset = rec.assets.find(a => a.key === PAGE_FILE_KEY);
-  if (!asset) return null; // pagină fără fișier n-are ce afișa (file_path e NOT NULL)
+  // Payload incomplet sau pagină fără fișier: n-are ce afișa (file_path e NOT NULL).
+  if (!documentId || !path) return null;
 
-  const rel = await storeSharedAsset(share.zone_name, rec.recordName, asset);
-  const previous = await db.getFirstAsync<{ file_path: string }>(
-    'SELECT file_path FROM document_pages WHERE id = ?',
-    [rec.recordName]
-  );
+  const previous = await findLocalPage(rec);
   const order = Number(rec.fields.page_order ?? '0') || 0;
   await db.runAsync(
     `INSERT INTO document_pages (id, document_id, page_order, file_path, created_at)
@@ -1227,14 +1379,17 @@ async function applyPageRow(share: SharedEntity, rec: FetchedRecord): Promise<st
        document_id = excluded.document_id,
        page_order = excluded.page_order,
        file_path = excluded.file_path`,
-    [rec.recordName, documentId, order, rel, new Date().toISOString()]
+    [previous?.id ?? rec.recordName, documentId, order, path, new Date().toISOString()]
   );
-  return replacedSharedFile(previous?.file_path, rel);
+  return replacedSharedFile(previous?.file_path, path);
 }
 
 /**
- * Un document poate fi legat de DOUĂ entități partajate (zone diferite) — se
- * șterge local doar când dispare din ULTIMA zonă (`getZonesForDocument`).
+ * Aplică ștergerile venite din zonă; întoarce fișierele rămase fără rând, de șters după commit.
+ *
+ * Un document se șterge de pe telefon doar dacă entitatea partajată era singura lui
+ * legătură. Legat și de altceva (altă partajare, o entitate proprie, dosarul medical), e
+ * doar dezlegat de ea.
  *
  * Owner-ul își trage propria zonă, iar CloudKit întoarce și ștergerile făcute de
  * el (dezlegare de document, tip devenit medical). Push-ul reușit scoate rândul
@@ -1242,61 +1397,83 @@ async function applyPageRow(share: SharedEntity, rec: FetchedRecord): Promise<st
  * ar șterge documentul de pe telefonul owner-ului. Cele făcute de un participant
  * readwrite au încă evidență și se aplică.
  */
-async function applyDeletions(share: SharedEntity, deletedRecordNames: string[]): Promise<void> {
+async function applyDeletions(
+  share: SharedEntity,
+  deletedRecordNames: string[]
+): Promise<string[]> {
   if (share.role === 'participant' && deletedRecordNames.includes(share.entity_id)) {
     // Owner-ul a ales „Șterge și la ei" și a golit zona, rădăcina întâi. Copia
     // locală (entitate + documente legate doar de ea) o curăță
     // `processParticipantClosings` după pull, pe calea ștergerii locale — nu aici, în
     // tranzacția de pull. Restul ștergerilor din zonă devin inutile.
     await markOwnerDeleted(share.zone_name);
-    return;
+    return [];
   }
+  const obsolete: string[] = [];
   for (const recordName of deletedRecordNames) {
     if (recordName === share.entity_id) continue; // ecoul propriei ștergeri la owner
     if (share.role === 'owner' && !(await getCloudRecord(share.zone_name, recordName))) continue;
+    await deleteCloudRecord(share.zone_name, recordName);
 
     // Pagină ștearsă la owner (eliminare de pagină sau reordonare): dispare
     // singură, fără să atingă documentul-părinte.
     if (recordName.includes('__p__')) {
-      const page = await db.getFirstAsync<{ file_path: string }>(
-        'SELECT file_path FROM document_pages WHERE id = ?',
-        [recordName]
-      );
-      await db.runAsync('DELETE FROM document_pages WHERE id = ?', [recordName]);
-      await deleteCloudRecord(share.zone_name, recordName);
-      if (page?.file_path) {
-        await FileSystem.deleteAsync(toFileUri(page.file_path), { idempotent: true }).catch(
-          () => {}
-        );
-      }
+      const page = await findLocalPage({ recordName });
+      if (!page) continue;
+      await db.runAsync('DELETE FROM document_pages WHERE id = ?', [page.id]);
+      obsolete.push(page.file_path);
       continue;
     }
 
-    await db.runAsync(
-      'DELETE FROM document_entities WHERE document_id = ? AND entity_type = ? AND entity_id = ?',
-      [recordName, share.entity_type, share.entity_id]
-    );
-    const stillLinked = await getZonesForDocument(recordName);
-    if (stillLinked.length > 0) continue; // vizibil încă prin altă zonă partajată — păstrează local
+    const doc = await getDocumentById(recordName);
+    if (!doc) continue;
+    // Retras de owner fiindcă a devenit medical, iar evidența a supraviețuit unei închideri
+    // a aplicației între push și curățare: tot ecou.
+    if (share.role === 'owner' && MEDICAL_DOC_TYPES.has(doc.type)) continue;
+    // Dezlegat deja aici de entitatea partajată: ștergerea din zonă nu-l mai privește.
+    if (!(await isLinkedToSharedEntity(recordName, share))) continue;
+    if (await isLinkedElsewhere(recordName, share)) {
+      await detachFromSharedEntity(recordName, share);
+      continue;
+    }
 
-    const doc = await db.getFirstAsync<{ file_path: string | null }>(
-      'SELECT file_path FROM documents WHERE id = ?',
-      [recordName]
-    );
-    const pages = await db.getAllAsync<{ file_path: string }>(
-      'SELECT file_path FROM document_pages WHERE document_id = ?',
-      [recordName]
-    );
+    if (doc.file_path) obsolete.push(doc.file_path);
+    obsolete.push(...(doc.pages ?? []).map(p => p.file_path));
+    await db.runAsync('DELETE FROM document_entities WHERE document_id = ?', [recordName]);
     await db.runAsync('DELETE FROM document_pages WHERE document_id = ?', [recordName]);
     await db.runAsync('DELETE FROM documents WHERE id = ?', [recordName]);
-    await deleteCloudRecord(share.zone_name, recordName);
-    if (doc?.file_path) {
-      await FileSystem.deleteAsync(toFileUri(doc.file_path), { idempotent: true }).catch(() => {});
-    }
-    for (const p of pages) {
-      await FileSystem.deleteAsync(toFileUri(p.file_path), { idempotent: true }).catch(() => {});
-    }
   }
+  return obsolete;
+}
+
+async function isLinkedToSharedEntity(documentId: string, share: SharedEntity): Promise<boolean> {
+  const col = legacyColumnFor(share.entity_type);
+  const row = await db.getFirstAsync<{ hit: number }>(
+    `SELECT 1 AS hit FROM documents d WHERE d.id = ? AND (
+       EXISTS (SELECT 1 FROM document_entities de
+               WHERE de.document_id = d.id AND de.entity_type = ? AND de.entity_id = ?)
+       ${col ? `OR d.${col} = ?` : ''})`,
+    col
+      ? [documentId, share.entity_type, share.entity_id, share.entity_id]
+      : [documentId, share.entity_type, share.entity_id]
+  );
+  return !!row;
+}
+
+/** Scoate legătura cu entitatea partajată, inclusiv din coloana denormalizată. */
+async function detachFromSharedEntity(documentId: string, share: SharedEntity): Promise<void> {
+  await db.runAsync(
+    'DELETE FROM document_entities WHERE document_id = ? AND entity_type = ? AND entity_id = ?',
+    [documentId, share.entity_type, share.entity_id]
+  );
+  const col = legacyColumnFor(share.entity_type);
+  if (!col) return;
+  await db.runAsync(
+    `UPDATE documents SET ${col} = (
+       SELECT entity_id FROM document_entities WHERE document_id = ? AND entity_type = ? LIMIT 1
+     ) WHERE id = ? AND ${col} = ?`,
+    [documentId, share.entity_type, documentId, share.entity_id]
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────

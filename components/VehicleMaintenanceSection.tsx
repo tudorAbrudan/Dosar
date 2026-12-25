@@ -17,6 +17,7 @@ import {
   MaintenanceFormFields,
   type MaintenanceFormState,
 } from '@/components/maintenance/MaintenanceFormFields';
+import { todayIso } from '@/services/localDate';
 import type { VehicleMaintenanceTask, MaintenancePreset } from '@/types';
 
 type Props = {
@@ -62,7 +63,7 @@ export const VehicleMaintenanceSection = forwardRef<VehicleMaintenanceSectionHan
         return;
       }
       setEditingId(null);
-      setForm({ ...emptyForm, lastDoneDate: new Date().toISOString().slice(0, 10) });
+      setForm({ ...emptyForm, lastDoneDate: todayIso() });
       setModalVisible(true);
     }, [readOnly, blockReadOnly]);
 
@@ -204,7 +205,7 @@ export const VehicleMaintenanceSection = forwardRef<VehicleMaintenanceSectionHan
                   await maintenance.markMaintenanceDone(
                     task.id,
                     currentKm ?? undefined,
-                    new Date().toISOString().slice(0, 10)
+                    todayIso()
                   );
 
                   // Calendar: dacă task-ul avea eveniment și are încă trigger_months,

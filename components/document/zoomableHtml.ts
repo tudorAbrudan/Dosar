@@ -24,3 +24,15 @@ export function zoomableImageHtml(uri: string, background: string): string {
     background
   );
 }
+
+/**
+ * Anunță mărirea curentă la fiecare schimbare (`onMessage`). Se dă ca `injectedJavaScript`;
+ * pagina conține doar poza locală, deci alt script nu are de unde rula.
+ */
+export const REPORT_ZOOM_JS = `(function () {
+  var view = window.visualViewport;
+  if (!view) return;
+  view.addEventListener('resize', function () {
+    window.ReactNativeWebView.postMessage(String(view.scale));
+  });
+})(); true;`;

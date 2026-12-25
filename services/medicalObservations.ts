@@ -8,7 +8,7 @@
  * Dedup la insert prin cheia compusă
  * `(medical_record_id, source_document_id, name_normalized, observed_at)`.
  * Re-extracția unui document deja procesat trebuie să cheme
- * `deleteObservationsBySourceDocument(docId)` înainte.
+ * `deleteUncorrectedObservations(docId)` înainte.
  */
 import { db, generateId } from './db';
 import { emit } from './events';
@@ -220,12 +220,12 @@ export async function deleteObservation(id: string): Promise<void> {
   emit('entities:changed');
 }
 
-/**
- * Șterge toate observațiile asociate unui document — folosit la re-extracție
- * (re-upload același document) sau la ștergerea documentului.
- */
-export async function deleteObservationsBySourceDocument(documentId: string): Promise<void> {
-  await db.runAsync('DELETE FROM medical_observations WHERE source_document_id = ?', [documentId]);
+/** Înainte de re-extracție: șterge valorile extrase din document, fără cele corectate de user. */
+export async function deleteUncorrectedObservations(documentId: string): Promise<void> {
+  await db.runAsync(
+    'DELETE FROM medical_observations WHERE source_document_id = ? AND user_corrected = 0',
+    [documentId]
+  );
   emit('entities:changed');
 }
 

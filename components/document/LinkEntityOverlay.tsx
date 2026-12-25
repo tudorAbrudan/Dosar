@@ -73,7 +73,9 @@ export function LinkEntityOverlay({
             const items = groups[entityType] ?? [];
             if (items.length === 0) return null;
             const groupLabel =
-              groupLabels?.[entityType] ?? DEFAULT_GROUP_LABELS[entityType] ?? ENTITY_TYPE_LABELS[entityType];
+              groupLabels?.[entityType] ??
+              DEFAULT_GROUP_LABELS[entityType] ??
+              ENTITY_TYPE_LABELS[entityType];
             return (
               <View key={entityType}>
                 <Text style={[styles.groupLabel, { color: C.textSecondary }]}>{groupLabel}</Text>

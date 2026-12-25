@@ -17,6 +17,7 @@ import { useDocuments } from '@/hooks/useDocuments';
 import { useCustomTypes } from '@/hooks/useCustomTypes';
 import { getDocumentLabel } from '@/types';
 import { resolveDocumentEntityName } from '@/services/documentEntityName';
+import { EXPIRING_SOON_DAYS, daysUntilExpiry, expiryBadgeLabel } from '@/services/expiry';
 import { isInsuranceOfferDue } from '@/services/insuranceOffers';
 import { InsuranceOfferButton } from '@/components/InsuranceOfferButton';
 import type { Reminder } from '@/types';
@@ -26,18 +27,12 @@ interface ReminderCardProps {
   onPress?: (r: Reminder) => void;
 }
 
-function getDaysUntil(date: string): number {
-  const target = new Date(date).getTime();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.ceil((target - today.getTime()) / (1000 * 60 * 60 * 24));
-}
-
 function getStatusBadge(reminderDate: string): { label: string; bg: string; fg: string } {
-  const days = getDaysUntil(reminderDate);
-  if (days < 0) return { label: 'Expirat', bg: statusColors.critical, fg: onPrimary };
-  if (days === 0) return { label: 'Astăzi', bg: statusColors.critical, fg: onPrimary };
-  if (days <= 30) return { label: `${days}z`, bg: statusColors.warning, fg: onPrimary };
+  const days = daysUntilExpiry(reminderDate);
+  if (days <= EXPIRING_SOON_DAYS) {
+    const bg = days <= 0 ? statusColors.critical : statusColors.warning;
+    return { label: expiryBadgeLabel(days), bg, fg: onPrimary };
+  }
   const label = new Date(reminderDate).toLocaleDateString('ro-RO', {
     month: 'short',
     year: 'numeric',
@@ -108,7 +103,7 @@ export function ReminderCard({ reminder, onPress }: ReminderCardProps) {
   // Asigurare aproape de expirare → oferta de reînnoire sub titlu (componenta
   // nu randează nimic pentru tipurile fără ofertă).
   const showOffer =
-    !isMedical && document !== null && isInsuranceOfferDue(getDaysUntil(reminder.reminder_date));
+    !isMedical && document !== null && isInsuranceOfferDue(daysUntilExpiry(reminder.reminder_date));
 
   // ── Border color (mirrors getExpiryBorderColor from expirari.tsx) ─────────
   const borderColor = badge.bg;

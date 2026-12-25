@@ -26,7 +26,8 @@ import { EntityLinksChipList } from '@/components/document/EntityLinksChipList';
 import {
   getDocumentById,
   updateDocument,
-  addDocumentPage,
+  attachFileToDocument,
+  documentFileRewritten,
   removeDocumentPage,
   setDocumentOcrText,
   reorderAllDocumentFiles,
@@ -258,9 +259,8 @@ export default function EditDocumentScreen() {
         format: ImageManipulator.SaveFormat.JPEG,
       });
       setRotatedUris(prev => ({ ...prev, [page.file_path]: result.uri }));
-      const absoluteUri = toFileUri(page.file_path);
-      const dest = absoluteUri.startsWith('file://') ? absoluteUri.slice(7) : absoluteUri;
-      await FileSystem.copyAsync({ from: result.uri, to: dest });
+      await FileSystem.copyAsync({ from: result.uri, to: toFileUri(page.file_path) });
+      await documentFileRewritten(doc.id, page.file_path);
       // Lock orientarea — OCR-ul nu va mai încerca auto-rotire pe această pagină.
       if (pageId === '__main__') {
         await lockMainOrientation(doc.id);
@@ -474,42 +474,31 @@ export default function EditDocumentScreen() {
    *  Scanner-ul nativ NU trece pe aici (face deja detecția marginilor). */
   async function cropAndAddPage(uri: string) {
     const croppedUri = await cropImage(uri);
-    if (!croppedUri) return;
-    await saveAndAddPage(croppedUri);
+    if (croppedUri) await saveAndAddPages([croppedUri]);
   }
 
-  async function saveAndAddPage(uri: string) {
+  async function saveAndAddPages(uris: string[]) {
     if (!doc) return;
+    const added: string[] = [];
     try {
-      const { relativePath } = await saveImageAsPage(uri, doc.type);
-      if (!doc.file_path) {
-        await updateDocument(doc.id, {
-          type: doc.type,
-          issue_date: doc.issue_date,
-          expiry_date: doc.expiry_date,
-          note: doc.note,
-          file_path: relativePath,
-          auto_delete: doc.auto_delete,
-        });
-      } else {
-        await addDocumentPage(doc.id, relativePath);
+      for (const uri of uris) {
+        const { relativePath } = await saveImageAsPage(uri, doc.type);
+        await attachFileToDocument(doc.id, relativePath);
+        added.push(relativePath);
       }
-      const updated = await getDocumentById(doc.id);
-      setDoc(updated);
-      if (updated) runOcrOnNewPage(relativePath, updated);
     } catch (e) {
       Alert.alert('Eroare', e instanceof Error ? e.message : 'Nu s-a putut adăuga pagina');
     }
+    setDoc(await getDocumentById(doc.id));
+    // Pe rând: fiecare pagină își adaugă textul la cel al documentului.
+    for (const path of added) await runOcrOnNewPage(path, doc.id);
   }
 
   async function scanAndAddPages() {
     if (!doc) return;
     try {
       const uris = await scanDocumentPages();
-      if (!uris) return;
-      for (const uri of uris) {
-        await saveAndAddPage(uri);
-      }
+      if (uris) await saveAndAddPages(uris);
     } catch (e) {
       Alert.alert('Eroare', e instanceof Error ? e.message : 'Scanarea a eșuat');
     }
@@ -519,18 +508,7 @@ export default function EditDocumentScreen() {
     if (!doc) return;
     try {
       const { relativePath } = await savePdfAsPage(uri);
-      if (!doc.file_path) {
-        await updateDocument(doc.id, {
-          type: doc.type,
-          issue_date: doc.issue_date,
-          expiry_date: doc.expiry_date,
-          note: doc.note,
-          file_path: relativePath,
-          auto_delete: doc.auto_delete,
-        });
-      } else {
-        await addDocumentPage(doc.id, relativePath);
-      }
+      await attachFileToDocument(doc.id, relativePath);
       const updated = await getDocumentById(doc.id);
       setDoc(updated);
     } catch (e) {
@@ -592,11 +570,15 @@ export default function EditDocumentScreen() {
     ]);
   }
 
-  async function runOcrOnNewPage(localPath: string, currentDoc: DocType) {
+  async function runOcrOnNewPage(localPath: string, documentId: string) {
     try {
       // Pagină nou-adăugată — niciodată lock-uită; lăsăm auto-rotate să încerce
       const { text, rotated } = await ocrWithAutoRotate(localPath, false);
+      if (rotated) await documentFileRewritten(documentId, localPath);
       if (!text.trim()) return;
+      // Citit abia acum: cât a rulat OCR-ul, documentul putea fi editat sau reordonat.
+      const currentDoc = await getDocumentById(documentId);
+      if (!currentDoc) return;
       const detectedType = detectDocumentType(text);
       const info = extractDocumentInfo(text);
       const summary = formatOcrSummary(text, info);
@@ -613,8 +595,6 @@ export default function EditDocumentScreen() {
         issue_date: info.issue_date ?? currentDoc.issue_date,
         expiry_date: allowExpiry ? (info.expiry_date ?? currentDoc.expiry_date) : undefined,
         note: !currentDoc.note && summary ? summary : currentDoc.note,
-        file_path: currentDoc.file_path,
-        auto_delete: currentDoc.auto_delete,
       };
       // Data ITP citită acum de pe ștampilă se scrie direct în DB → marcheaz-o
       // „de verificat" chiar dacă userul iese fără Salvează.

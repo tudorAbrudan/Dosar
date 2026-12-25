@@ -3,10 +3,10 @@
  *
  * Pe Android fiecare e altă activitate, deci aplicația „iese" în fundal: fără marcajul de
  * aici, blocarea cu PIN ar porni după fiecare poză aleasă. Ecranele nu cheamă direct
- * `expo-image-picker` / `expo-document-picker` / `expo-sharing`
+ * `expo-image-picker` / `expo-document-picker` / `expo-sharing` / `Share`
  * (`scripts/platform-parity-audit.js`).
  */
-import { Platform } from 'react-native';
+import { Platform, Share, type ShareAction, type ShareContent } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
@@ -54,4 +54,8 @@ export function pickDocument(
 
 export function shareFile(uri: string, options: Sharing.SharingOptions): Promise<void> {
   return withExternalActivity(() => Sharing.shareAsync(uri, options));
+}
+
+export function shareText(content: ShareContent): Promise<ShareAction> {
+  return withExternalActivity(() => Share.share(content));
 }

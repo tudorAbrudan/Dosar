@@ -5,20 +5,26 @@ import {
   Text,
   Pressable,
   TextInput,
-  Alert,
   KeyboardAvoidingView,
   AppState,
+  Keyboard,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { BIOMETRIC_NAME } from '@/constants/platformFeatures';
+import type { PinCheck } from '@/services/appLockPin';
 import { primary, dark, statusColors } from '@/theme/colors';
 
 interface AppLockScreenProps {
   biometricAvailable: boolean;
   onUnlockBiometric: () => Promise<boolean>;
   /** `null` = nu există PIN; rămâne doar deblocarea telefonului. */
-  onUnlockPin: ((pin: string) => Promise<boolean>) | null;
+  onUnlockPin: ((pin: string) => Promise<PinCheck>) | null;
   title?: string;
+}
+
+function formatWait(seconds: number): string {
+  if (seconds < 60) return `${seconds} sec`;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} min`;
 }
 
 export default function AppLockScreen({
@@ -30,7 +36,25 @@ export default function AppLockScreen({
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  /** Secunde rămase din pauza de după prea multe PIN-uri greșite. */
+  const [waitLeft, setWaitLeft] = useState(0);
   const loadingRef = useRef(false);
+
+  // Tastatura unui formular deschis dedesubt ar rămâne peste ecranul de blocare.
+  useEffect(() => Keyboard.dismiss(), []);
+
+  const waiting = waitLeft > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const until = Date.now() + waitLeft * 1000;
+    const timer = setInterval(
+      () => setWaitLeft(Math.max(0, Math.ceil((until - Date.now()) / 1000))),
+      1000
+    );
+    return () => clearInterval(timer);
+    // Pornește o dată per pauză; `waitLeft` se schimbă la fiecare secundă.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting]);
 
   const handleBiometric = useCallback(async () => {
     if (loadingRef.current) return;
@@ -56,14 +80,18 @@ export default function AppLockScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [biometricAvailable]);
 
-  // Auto-trigger când aplicația revine în prim-plan, cu delay pentru a lăsa
-  // iOS să termine Face ID-ul de deblocare a telefonului înainte să cerem al nostru
+  // Auto-trigger când aplicația revine din fundal, cu delay pentru a lăsa
+  // iOS să termine Face ID-ul de deblocare a telefonului înainte să cerem al nostru.
+  // Nu la orice „active”: și închiderea promptului Face ID trece prin inactiv → activ, iar
+  // „Cancel” îl redeschidea la nesfârșit, fără să se mai ajungă la câmpul de PIN.
+  const fromBackgroundRef = useRef(AppState.currentState !== 'active');
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const sub = AppState.addEventListener('change', state => {
-      if (state === 'active' && biometricAvailable) {
-        timer = setTimeout(handleBiometric, 300);
-      }
+      if (state === 'background') fromBackgroundRef.current = true;
+      if (state !== 'active' || !fromBackgroundRef.current) return;
+      fromBackgroundRef.current = false;
+      if (biometricAvailable) timer = setTimeout(handleBiometric, 300);
     });
     return () => {
       sub.remove();
@@ -76,9 +104,12 @@ export default function AppLockScreen({
     setError('');
     setLoading(true);
     try {
-      const ok = await onUnlockPin(pin.trim());
-      if (ok) setPin('');
-      else setError('PIN incorect.');
+      const { ok, waitSeconds } = await onUnlockPin(pin.trim());
+      setPin('');
+      setWaitLeft(waitSeconds);
+      if (!ok && waitSeconds === 0) setError('PIN incorect.');
+    } catch {
+      setError('PIN-ul nu a putut fi verificat. Încearcă din nou.');
     } finally {
       setLoading(false);
     }
@@ -115,19 +146,25 @@ export default function AppLockScreen({
               keyboardType="number-pad"
               secureTextEntry
               maxLength={8}
-              editable={!loading}
+              editable={!loading && !waiting}
               onSubmitEditing={handlePinSubmit}
             />
             <Pressable
-              style={[styles.pinBtn, loading && styles.pinBtnDisabled]}
+              style={[styles.pinBtn, (loading || waiting) && styles.pinBtnDisabled]}
               onPress={handlePinSubmit}
-              disabled={loading || pin.length < 4}
+              disabled={loading || waiting || pin.length < 4}
             >
               <Text style={styles.pinBtnText}>Deschide</Text>
             </Pressable>
           </View>
         )}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {waiting ? (
+          <Text style={styles.error}>
+            Prea multe încercări greșite. Încearcă din nou peste {formatWait(waitLeft)}.
+          </Text>
+        ) : error ? (
+          <Text style={styles.error}>{error}</Text>
+        ) : null}
       </View>
     </KeyboardAvoidingView>
   );
@@ -176,5 +213,5 @@ const styles = StyleSheet.create({
   },
   pinBtnDisabled: { opacity: 0.6 },
   pinBtnText: { color: dark.text, fontSize: 16, fontWeight: '600' },
-  error: { color: statusColors.critical, marginTop: 16, fontSize: 14 },
+  error: { color: statusColors.critical, marginTop: 16, fontSize: 14, textAlign: 'center' },
 });

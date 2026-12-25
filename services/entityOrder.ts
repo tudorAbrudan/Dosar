@@ -1,4 +1,5 @@
 import { db } from './db';
+import { runInTransaction } from './dbTransaction';
 import type { EntityType } from '@/types';
 
 export interface EntityRef {
@@ -59,7 +60,7 @@ export async function getGlobalOrderMap(): Promise<Map<string, number>> {
  * trimite lista completă (a se vedea useEntities.reorder).
  */
 export async function setGlobalOrder(list: EntityRef[]): Promise<void> {
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(async () => {
     for (let i = 0; i < list.length; i++) {
       const { entity_type, entity_id } = list[i];
       const sort_order = (i + 1) * STEP;

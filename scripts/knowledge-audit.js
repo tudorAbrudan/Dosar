@@ -72,6 +72,10 @@ const ENTRIES = {
     // Helper intern al restaurării (ID-urile păstrate din backup).
     restoreIds: { required: false },
     // Flag-uri de import în curs + coordonare cu sync-ul de partajare (modul frunză).
+    appLockPin: { required: true, keywords: ['PIN', 'încercări'] },
+    dbTransaction: { required: false },
+    localDate: { required: false },
+    localFilesWipe: { required: true, keywords: ['Șterge toate datele'] },
     importState: { required: false },
     settings: { required: true, keywords: ['setări'] },
     shareIntentIngest: { required: true, keywords: ['Share', 'altă aplicație'] },

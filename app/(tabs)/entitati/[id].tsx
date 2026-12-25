@@ -21,7 +21,12 @@ import Colors from '@/constants/Colors';
 import { primary } from '@/theme/colors';
 import { useEntities } from '@/hooks/useEntities';
 import { useDocuments } from '@/hooks/useDocuments';
-import { getDocuments, linkDocumentToEntity, setEntityDocumentOrder } from '@/services/documents';
+import {
+  addEntityLinkToDocument,
+  getDocumentsWithLinks,
+  setEntityDocumentOrder,
+} from '@/services/documents';
+import { getMedicalRecordByPersonId } from '@/services/medicalRecord';
 import { toFileUri, toRelativePath } from '@/services/fileUtils';
 import { DOCUMENT_TYPE_LABELS, getDocumentLabel } from '@/types';
 import type { Document as DocType, DocumentType, EntityType } from '@/types';
@@ -225,23 +230,17 @@ export default function EntityDetailScreen() {
       );
       return;
     }
-    const all = await getDocuments();
-    setUnlinkedDocs(
-      all.filter(
-        d =>
-          !d.person_id &&
-          !d.property_id &&
-          !d.vehicle_id &&
-          !d.card_id &&
-          !d.animal_id &&
-          !d.company_id
-      )
-    );
+    // `entity_links` include și dosarele medicale, care n-au coloană proprie.
+    const all = await getDocumentsWithLinks();
+    setUnlinkedDocs(all.filter(d => !d.entity_links?.length));
     setLinkDocVisible(true);
   }
 
   async function handleLinkDoc(docId: string) {
-    await linkDocumentToEntity(docId, { [entityKind]: id as string });
+    await addEntityLinkToDocument(docId, {
+      entityType: ENTITY_KIND_TO_TYPE[entityKind],
+      entityId: id as string,
+    });
     setLinkDocVisible(false);
     loadDocs(entityKind, id as string);
   }
@@ -279,10 +278,14 @@ export default function EntityDetailScreen() {
       return;
     }
     const share = await getShareForEntity(ENTITY_KIND_TO_TYPE[entityKind], id!).catch(() => null);
+    const dossier = entityKind === 'person_id' ? await getMedicalRecordByPersonId(id!) : null;
+    const dossierWarning = dossier
+      ? '\n\nSe șterge și dosarul medical: valorile din analize, datele de urgență și conversațiile. Documentele medicale rămân.'
+      : '';
     if (share?.role === 'owner') {
       Alert.alert(
         `Ștergi „${entityName}"?`,
-        `Documentele legate rămân la tine.\n\n„${entityName}" e partajată. „Doar la mine": ceilalți păstrează copia și văd un mesaj că ai oprit partajarea. „Și la ei": dispare și de pe telefoanele lor, împreună cu documentele primite prin ea.`,
+        `Documentele legate rămân la tine.${dossierWarning}\n\n„${entityName}" e partajată. „Doar la mine": ceilalți păstrează copia și văd un mesaj că ai oprit partajarea. „Și la ei": dispare și de pe telefoanele lor, împreună cu documentele primite prin ea.`,
         [
           { text: 'Anulează', style: 'cancel' },
           // Pe iOS, RN colorează roșu un singur buton `destructive` (ultimul):
@@ -297,10 +300,14 @@ export default function EntityDetailScreen() {
       );
       return;
     }
-    Alert.alert('Ștergere', `Ștergi „${entityName}"? Documentele legate nu vor fi șterse.`, [
-      { text: 'Anulează', style: 'cancel' },
-      { text: 'Șterge', style: 'destructive', onPress: () => void runDelete(share, false) },
-    ]);
+    Alert.alert(
+      'Ștergere',
+      `Ștergi „${entityName}"? Documentele legate nu vor fi șterse.${dossierWarning}`,
+      [
+        { text: 'Anulează', style: 'cancel' },
+        { text: 'Șterge', style: 'destructive', onPress: () => void runDelete(share, false) },
+      ]
+    );
   };
 
   const openEditModal = () => {
