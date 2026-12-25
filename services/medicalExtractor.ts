@@ -453,8 +453,7 @@ export async function extractFromDocument(
         { role: 'system', content: system },
         { role: 'user', content: userMsg },
       ],
-      MAX_TOKENS_RESPONSE,
-      'extraction'
+      MAX_TOKENS_RESPONSE
     );
   } catch (e) {
     if (e instanceof AiContextOverflowError) {
@@ -464,8 +463,7 @@ export async function extractFromDocument(
             { role: 'system', content: system },
             { role: 'user', content: userMsg.slice(0, 4000) },
           ],
-          MAX_TOKENS_RESPONSE,
-          'extraction'
+          MAX_TOKENS_RESPONSE
         );
       } catch {
         return { status: 'too_large', inserted: 0, needs_review: 0 };

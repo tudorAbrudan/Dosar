@@ -80,7 +80,13 @@ import type { PhotoPage } from '@/components/DocumentPhotoSection';
 import { mapOcrWithAi } from '@/services/aiOcrMapper';
 import type { AvailableEntities } from '@/services/aiOcrMapper';
 import { matchEntityInOcr } from '@/services/entityFuzzyMatch';
-import { AI_CONSENT_KEY, canDoVision, getAiConfig, humanizeAiError } from '@/services/aiProvider';
+import {
+  AI_CONSENT_KEY,
+  canDoVision,
+  getAiConfig,
+  humanizeAiError,
+  isAiLimitError,
+} from '@/services/aiProvider';
 import {
   ensureAiAnalysisAllowed,
   ensureAutoAiAllowed,
@@ -718,8 +724,7 @@ export default function AddDocumentScreen() {
       setAiOcrApplied(true);
     } catch (e) {
       // Eroarea de limită AI sau de rețea — nu blocăm utilizatorul, OCR local rămâne valid
-      const msg = e instanceof Error ? e.message : 'Eroare AI';
-      if (msg.includes('limita')) showAiErrorAlert(e);
+      if (isAiLimitError(e)) showAiErrorAlert(e);
       // Alte erori sunt silențioase (OCR local deja aplicat)
     } finally {
       setAiOcrLoading(false);

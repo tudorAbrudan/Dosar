@@ -232,7 +232,11 @@ export function AiConfigModal({
           )}
 
           {providerType === 'builtin' && (
-            <AiBuiltinDescription scheme={scheme} usedToday={builtinUsedToday} />
+            <AiBuiltinDescription
+              scheme={scheme}
+              usedToday={builtinUsedToday}
+              onUseOwnKey={() => onProviderSelect('external')}
+            />
           )}
 
           {providerType === 'external' && (

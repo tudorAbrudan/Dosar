@@ -413,7 +413,8 @@ export default function ChatScreen() {
           onDelete={() => handleDeleteThread(activeThread)}
           onDeleteMessage={handleDeleteMessage}
           onSend={handleSend}
-          onOpenSettings={() => router.push('/(tabs)/setari')}
+          onOpenSettings={() => router.push('/(tabs)/setari?openAi=1')}
+          onUseOwnKey={() => router.push('/(tabs)/setari?openAi=cheie')}
         />
       )}
     </>

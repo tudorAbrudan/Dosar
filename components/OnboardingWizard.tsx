@@ -142,9 +142,9 @@ export default function OnboardingWizard({ onComplete }: Props) {
   const [lockEnabled, setLockEnabled] = useState(false);
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [aiProviderChoice, setAiProviderChoice] = useState<AiProviderType>('builtin');
-  const [aiExternalUrl, setAiExternalUrl] = useState('');
+  const [aiExternalUrl, setAiExternalUrl] = useState<string>(aiProvider.OWN_KEY_DEFAULTS.url);
   const [aiExternalApiKey, setAiExternalApiKey] = useState('');
-  const [aiExternalModel, setAiExternalModel] = useState('');
+  const [aiExternalModel, setAiExternalModel] = useState<string>(aiProvider.OWN_KEY_DEFAULTS.model);
   const [aiConsentChecked, setAiConsentChecked] = useState(false);
 
   const [cloudCheck, setCloudCheck] = useState<CloudCheckStatus>({ status: 'checking' });
@@ -363,6 +363,9 @@ export default function OnboardingWizard({ onComplete }: Props) {
     const consentValue =
       (isRemote && aiConsentChecked) || aiProviderChoice === 'local' ? 'true' : 'false';
     await AsyncStorage.setItem(AI_CONSENT_KEY, consentValue);
+    const ownModelReadsImages =
+      aiProviderChoice === 'external' &&
+      aiProvider.isOwnKeyDefaultModel(aiExternalUrl, aiExternalModel);
     await aiProvider.saveAiConfig({
       type: aiProviderChoice,
       url:
@@ -378,10 +381,9 @@ export default function OnboardingWizard({ onComplete }: Props) {
       // pentru cereri vision.
       visionUrl: '',
       visionModel: '',
-      // La onboarding nu știm dacă modelul ales suportă vision — bifa explicită
-      // se face ulterior în Setări → Asistent AI dacă userul vrea vision pe
-      // modelul de chat.
-      chatModelSupportsVision: false,
+      // Pentru alt model decât cel precompletat nu știm dacă citește poze; se verifică
+      // ulterior cu „Testează”, în Setări → Asistent AI.
+      chatModelSupportsVision: ownModelReadsImages,
     });
     if (aiProviderChoice === 'external') {
       await aiProvider.saveAiApiKey(aiExternalApiKey);
@@ -392,7 +394,7 @@ export default function OnboardingWizard({ onComplete }: Props) {
         model: aiExternalModel,
         visionUrl: '',
         visionModel: '',
-        chatModelSupportsVision: false,
+        chatModelSupportsVision: ownModelReadsImages,
       });
     }
     await settings.setOnboardingDone();

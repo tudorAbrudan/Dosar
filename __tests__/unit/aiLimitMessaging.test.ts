@@ -12,6 +12,8 @@ import {
   AI_UNLIMITED_HINT,
   AI_KEY_GUIDE_URL,
   DAILY_AI_LIMIT,
+  AiRequestError,
+  isAiLimitError,
 } from '@/services/aiProvider';
 
 describe('limita zilnică', () => {
@@ -21,12 +23,10 @@ describe('limita zilnică', () => {
 });
 
 describe('AI_UNLIMITED_HINT', () => {
-  it('oferă ambele alternative, cu modelul local primul', () => {
-    expect(AI_UNLIMITED_HINT).toContain('Model local');
-    expect(AI_UNLIMITED_HINT).toContain('Cheie API proprie');
-    expect(AI_UNLIMITED_HINT.indexOf('Model local')).toBeLessThan(
-      AI_UNLIMITED_HINT.indexOf('Cheie API proprie')
-    );
+  it('propune întâi cheia proprie, apoi modelul local', () => {
+    const own = AI_UNLIMITED_HINT.indexOf('Cheie API proprie');
+    expect(own).toBeGreaterThan(-1);
+    expect(AI_UNLIMITED_HINT.indexOf('Model local')).toBeGreaterThan(own);
   });
 
   it('conține link către ghidul public', () => {
@@ -45,9 +45,26 @@ describe('humanizeAiError — aceeași îndrumare peste tot', () => {
     expect(out).not.toContain('Rate limit exceeded');
   });
 
-  it('400 (refuz la analiza documentului) îndrumă spre alternative', () => {
-    const out = humanizeAiError(new Error('Eroare AI (400): bad request'));
+  it('400 cu cheia userului: modelul nu mai există, cu modelul de pus', () => {
+    const out = humanizeAiError(new AiRequestError(400, 'Invalid model: x', false));
+    expect(out).toContain('mistral-small-latest');
+    expect(out).not.toContain('Invalid model');
+  });
+
+  // 2026-12-25: Mistral a retras un model, iar aplicația spunea „Limită AI atinsă”.
+  it.each([400, 401, 404, 500, 503])('Dosar AI, %i: problemă tehnică, nu limită sau cheie', s => {
+    const e = new AiRequestError(s, 'x', true);
+    const out = humanizeAiError(e);
+    expect(out).toContain('problemă tehnică');
+    expect(out).not.toContain('invalidă');
     expect(hint(out)).toBe(true);
+    expect(isAiLimitError(e)).toBe(false);
+  });
+
+  it('limită = doar 429, 402 și cele 10 cereri zilnice', () => {
+    expect(isAiLimitError(new AiRequestError(429, '', true))).toBe(true);
+    expect(isAiLimitError(new Error('Eroare AI (402): x'))).toBe(true);
+    expect(isAiLimitError(new Error('Fără conexiune, dar nelimitat'))).toBe(false);
   });
 
   it('402 (credit epuizat) îndrumă spre alternative', () => {

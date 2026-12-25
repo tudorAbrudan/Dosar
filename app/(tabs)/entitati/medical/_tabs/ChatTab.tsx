@@ -147,7 +147,9 @@ export function ChatTab({ record }: Props) {
         unavailableReason={aiStatus.unavailableReason}
         label={aiStatus.label}
         onDevice={aiStatus.onDevice}
+        suggestOwnKey={aiStatus.suggestOwnKey}
         onOpenSettings={openAiSettings}
+        onUseOwnKey={() => router.push('/(tabs)/setari?openAi=cheie')}
       />
       <FlatList
         ref={listRef}

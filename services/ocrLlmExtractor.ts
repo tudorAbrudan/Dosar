@@ -537,8 +537,7 @@ export async function extractFieldsWithLlm(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: prompt },
       ],
-      metaOnly ? 700 : 3000,
-      'extraction'
+      metaOnly ? 700 : 3000
     );
   }
 

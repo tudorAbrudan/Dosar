@@ -537,7 +537,7 @@ export async function sendMessage(args: SendMessageArgs): Promise<SendMessageRes
 
   let answer: string;
   try {
-    answer = await sendAiRequest(aiMessages, 1000, 'chat');
+    answer = await sendAiRequest(aiMessages, 1000);
   } catch (e) {
     // Eroarea NU se salvează în conversație (ar ajunge la model la următoarea
     // întrebare). Scoatem și întrebarea, ca userul s-o poată retrimite curat;

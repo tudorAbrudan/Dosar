@@ -54,6 +54,7 @@ interface ConversationViewProps {
   onDeleteMessage: (msg: ConversationMessage) => void;
   onSend: (displayText: string, aiText: string) => void;
   onOpenSettings: () => void;
+  onUseOwnKey: () => void;
 }
 
 export function ConversationView({
@@ -71,6 +72,7 @@ export function ConversationView({
   onDeleteMessage,
   onSend,
   onOpenSettings,
+  onUseOwnKey,
 }: ConversationViewProps) {
   const [input, setInput] = useState('');
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -176,7 +178,9 @@ export function ConversationView({
         unavailableReason={aiStatus.unavailableReason}
         label={aiStatus.label}
         onDevice={aiStatus.onDevice}
+        suggestOwnKey={aiStatus.suggestOwnKey}
         onOpenSettings={onOpenSettings}
+        onUseOwnKey={onUseOwnKey}
       />
 
       <ScrollView

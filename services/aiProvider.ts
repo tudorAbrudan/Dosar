@@ -22,11 +22,31 @@ export const AI_KEY_GUIDE_URL = 'https://tudorabrudan.github.io/Dosar/support.ht
 export const AI_CONFIG_HINT = `Setări → Asistent AI → „Cheie API proprie". Ghid: ${AI_KEY_GUIDE_URL}`;
 
 export const AI_UNLIMITED_HINT =
-  'Ai două variante, ambele nelimitate:\n\n' +
-  '• Model local — rulează pe telefon, offline, datele nu pleacă nicăieri. ' +
-  'Setări → Asistent AI → Model local.\n\n' +
-  '• Cheie API proprie — de la Mistral (are plan gratuit) sau alt provider. ' +
-  `Ghid pas cu pas: ${AI_KEY_GUIDE_URL}`;
+  'Ca să nu mai depinzi de limita comună:\n\n' +
+  '• Cheie API proprie — gratuită la Mistral, o pui o singură dată în ' +
+  'Setări → Asistent AI → Cheie API proprie. ' +
+  `Ghid pas cu pas: ${AI_KEY_GUIDE_URL}\n\n` +
+  '• Model local — rulează pe telefon, fără internet, iar datele nu pleacă nicăieri. ' +
+  'Setări → Asistent AI → Model local.';
+
+/** Precompletate la „Cheie API proprie”: userul mai are de lipit doar cheia. */
+export const OWN_KEY_DEFAULTS = {
+  url: 'https://api.mistral.ai/v1',
+  model: 'mistral-small-latest',
+} as const;
+
+/** Pagina Mistral unde se creează cheia. */
+export const MISTRAL_KEYS_URL = 'https://console.mistral.ai/api-keys';
+
+/** Modelul precompletat citește și poze; pentru altele decide „Testează”. */
+export function isOwnKeyDefaultModel(url: string, model: string): boolean {
+  return (
+    url.trim().replace(/\/$/, '') === OWN_KEY_DEFAULTS.url &&
+    model.trim() === OWN_KEY_DEFAULTS.model
+  );
+}
+const DAILY_LIMIT_MESSAGE = `Ai folosit cele ${DAILY_AI_LIMIT} cereri gratuite de azi cu Dosar AI.`;
+
 export const AI_CONSENT_KEY = 'ai_assistant_consent_accepted';
 const KEY_DAILY_USAGE_PREFIX = 'ai_daily_usage_';
 
@@ -99,13 +119,12 @@ export interface AiProviderConfig {
  */
 const BUILTIN_API_KEY = process.env.EXPO_PUBLIC_DOSAR_AI_TOKEN ?? '';
 const BUILTIN_URL = process.env.EXPO_PUBLIC_DOSAR_AI_URL ?? '';
-// Pe canalul Dosar AI rulăm 3 modele Mistral, alese după sarcină:
-// - chat conversațional (chatbot) → small (rapid, ieftin, suficient)
-// - extracție de date din text (OCR JSON, fallback fără imagine) → large (precizie pe câmpuri/date)
-// - extracție vision pe scris de mână / print termic (talon, ITP, bon carburant)
-//   → pixtral large (singurul care citește ștampile scrise de mână)
-// - extracție vision pe documente tipărite (majoritatea) → mistral small, care
-//   are vision și costă un ordin de mărime mai puțin. Vezi `VisionTier`.
+// Pe canalul Dosar AI:
+// - chat, extracție din text și poze cu documente tipărite → mistral small (citește și poze)
+// - poze cu scris de mână / print termic (talon, ITP, bon carburant) → „pixtral-large-latest”.
+//   Mistral l-a retras; numele a rămas eticheta rolului, pe care proxy-ul o traduce spre
+//   modelul mare actual (ai-proxy/config.js). Dacă serverul o refuză, cererea se repetă pe
+//   mistral small (`BUILTIN_MODEL`): un model retras nu mai oprește AI-ul până la un release.
 // Userii cu cheie proprie (`external`) sau model local folosesc modelul ales de ei.
 /**
  * Identificator anonim de device, folosit DOAR ca găleată de contorizare în
@@ -147,9 +166,7 @@ export function getBuiltinAiToken(): string {
 }
 
 const BUILTIN_MODEL = 'mistral-small-latest';
-const BUILTIN_EXTRACTION_MODEL = 'mistral-large-latest';
 const BUILTIN_VISION_MODEL = 'pixtral-large-latest';
-const BUILTIN_VISION_MODEL_LIGHT = 'mistral-small-latest';
 
 /**
  * Cât de „greu" trebuie să fie modelul vision pentru cererea curentă.
@@ -220,7 +237,7 @@ export const AI_MODE_OPTIONS: readonly AiModeOption[] = [
   {
     type: 'external',
     title: PROVIDER_DEFAULTS.external.label,
-    summary: 'În cloud · nelimitat · Mistral, OpenAI, Anthropic sau alt provider compatibil',
+    summary: 'În cloud · fără limita de 10 pe zi · gratuit la Mistral, sau alt provider compatibil',
     dataFlow:
       'Datele pleacă direct de pe telefon la providerul ales de tine și sunt procesate ' +
       'conform politicii lui.',
@@ -540,6 +557,32 @@ async function fetchWithTimeout(
   }
 }
 
+/** Refuz HTTP de la AI. `builtin` = canalul inclus (Dosar AI), nu cheia userului. */
+export class AiRequestError extends Error {
+  constructor(
+    readonly status: number,
+    body: string,
+    readonly builtin: boolean
+  ) {
+    super(`Eroare AI (${status}): ${body || 'Răspuns invalid de la server'}`);
+    this.name = 'AiRequestError';
+  }
+}
+
+/** Codul HTTP al unei erori AI; `null` dacă nu vine de la server. */
+function aiErrorStatus(e: unknown): number | null {
+  if (e instanceof AiRequestError) return e.status;
+  const match = e instanceof Error ? e.message.match(/^Eroare AI \((\d{3})\)/) : null;
+  return match ? Number(match[1]) : null;
+}
+
+/** S-a atins o limită (a noastră zilnică sau a providerului), nu e o defecțiune. */
+export function isAiLimitError(e: unknown): boolean {
+  const status = aiErrorStatus(e);
+  if (status !== null) return status === 429 || status === 402;
+  return e instanceof Error && e.message.startsWith(DAILY_LIMIT_MESSAGE);
+}
+
 /**
  * Transformă orice eroare dintr-un apel AI într-un mesaj în română, potrivit
  * pentru UI/istoric chat. Fără body-uri HTTP brute (JSON englez de la provider)
@@ -581,27 +624,34 @@ export function humanizeAiError(e: unknown): string {
 
   // Erorile noastre `Eroare AI (<status>): <body brut>` — mapăm status-ul,
   // aruncăm body-ul (poate conține JSON englez de la provider).
-  const statusMatch = raw.match(/^Eroare AI \((\d{3})\)/);
-  if (statusMatch) {
-    const status = Number(statusMatch[1]);
-    if (status === 401 || status === 403) {
-      return 'Cheie API invalidă sau expirată. Verifică în Setări → Asistent AI.';
-    }
+  const status = aiErrorStatus(e);
+  if (status !== null) {
+    const builtin = e instanceof AiRequestError && e.builtin;
     if (status === 429) {
-      // Limita providerului din spate (cheia Dosar AI e comună tuturor
-      // utilizatorilor), nu contorul nostru zilnic. Aceeași îndrumare: userul
-      // n-are cum să distingă între cele două, și oricum are aceleași soluții.
-      return `Serviciul AI inclus e ocupat acum (limită atinsă la provider).\n\n${AI_UNLIMITED_HINT}`;
-    }
-    if (status >= 500) {
-      return 'Serviciul AI e temporar indisponibil. Încearcă din nou în câteva minute.';
+      return builtin
+        ? `Dosar AI e folosit acum de prea mulți utilizatori deodată.\n\n${AI_UNLIMITED_HINT}`
+        : `Ai atins limita planului tău la providerul AI. Încearcă din nou puțin mai târziu.\n\n${AI_UNLIMITED_HINT}`;
     }
     if (status === 402) {
       return `Contul de la providerul AI nu mai are credit.\n\n${AI_UNLIMITED_HINT}`;
     }
+    if (builtin) {
+      // Orice alt refuz pe canalul inclus e problema noastră (model retras, cheie, server),
+      // nu a userului: nici „limită”, nici „verifică cheia”.
+      return (
+        'Dosar AI are o problemă tehnică acum. Nu ține de telefonul sau de documentul tău, ' +
+        `iar cererea nu s-a scăzut din cele ${DAILY_AI_LIMIT} de azi.\n\n${AI_UNLIMITED_HINT}`
+      );
+    }
+    if (status === 401 || status === 403) {
+      return 'Cheie API invalidă sau expirată. Verifică în Setări → Asistent AI.';
+    }
+    if (status >= 500) {
+      return 'Serviciul AI e temporar indisponibil. Încearcă din nou în câteva minute.';
+    }
     return (
-      `Providerul AI a refuzat cererea (cod ${status}). Verifică configurarea din ` +
-      `Setări → Asistent AI.\n\n${AI_UNLIMITED_HINT}`
+      `Providerul AI a refuzat cererea (cod ${status}). Cel mai des, modelul ales nu mai ` +
+      `există: în Setări → Asistent AI pune modelul ${OWN_KEY_DEFAULTS.model} și apasă „Testează".`
     );
   }
 
@@ -619,8 +669,25 @@ export interface AiMessage {
 }
 
 interface OpenAiResponse {
-  choices: { message: { content: string } }[];
+  choices?: { message?: { content?: unknown } }[];
 }
+
+/**
+ * Textul răspunsului. Modelele care „gândesc” (Mistral Large 4) întorc o listă de bucăți
+ * `thinking` + `text` în loc de string; se păstrează doar textul.
+ */
+export function readAiAnswer(data: OpenAiResponse): string {
+  const content = data.choices?.[0]?.message?.content;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return (content as { type?: string; text?: unknown }[])
+    .map(c => (c.type === 'text' && typeof c.text === 'string' ? c.text : ''))
+    .join('');
+}
+
+const EMPTY_ANSWER_MESSAGE =
+  'Răspuns gol de la asistentul AI. Dacă folosești cheia ta, alege un model care nu „gândește" ' +
+  `înainte de răspuns (ex. ${OWN_KEY_DEFAULTS.model}).`;
 
 // ─── Eroare specială: depășire context (folosită de mappers pentru fallback chunked) ─
 
@@ -646,6 +713,24 @@ function isOverflowResponse(status: number, errText: string): boolean {
     return OVERFLOW_PATTERNS.some(rx => rx.test(errText));
   }
   return false;
+}
+
+/**
+ * Înaintea unei cereri în cloud, eliberează modelul local dacă mai e încărcat: câțiva GB de
+ * RAM pot bloca fetch-ul HTTPS. Best-effort — un eșec aici nu oprește cererea.
+ */
+async function releaseLocalModel(): Promise<void> {
+  try {
+    const { disposeLocalModel } = await import('./localModel');
+    await disposeLocalModel();
+  } catch {
+    // modelul local nu e disponibil pe acest telefon sau e deja eliberat
+  }
+}
+
+/** Serverul nu mai cunoaște modelul cerut (retras de provider sau scos din listă). */
+function isModelRefusal(status: number, errText: string): boolean {
+  return status === 404 || ((status === 400 || status === 403) && /model/i.test(errText));
 }
 
 // ─── Trimitere cerere AI cu imagine (vision) ──────────────────────────────────
@@ -684,22 +769,16 @@ export async function sendAiRequestWithImage(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userTextWithNote },
       ],
-      maxTokens,
-      'extraction'
+      maxTokens
     );
   }
 
-  // Provider remote: eliberează contextul local dacă mai e încărcat (no-op dacă
-  // nu). Schimbarea provider-ului în Setări → Asistent AI nu mai impune restart.
-  const { disposeLocalModel } = await import('./localModel');
-  await disposeLocalModel().catch(() => {});
+  await releaseLocalModel();
 
   if (config.type === 'builtin') {
     const used = await getAiUsageToday();
     if (used >= DAILY_AI_LIMIT) {
-      throw new Error(
-        `Ai atins limita de ${DAILY_AI_LIMIT} interogări pe zi cu Dosar AI.\n\n${AI_UNLIMITED_HINT}`
-      );
+      throw new Error(`${DAILY_LIMIT_MESSAGE}\n\n${AI_UNLIMITED_HINT}`);
     }
   }
 
@@ -727,7 +806,7 @@ export async function sendAiRequestWithImage(
   const model =
     config.type === 'builtin'
       ? visionTier === 'light'
-        ? BUILTIN_VISION_MODEL_LIGHT
+        ? BUILTIN_MODEL
         : BUILTIN_VISION_MODEL
       : useSeparateVisionProvider
         ? config.visionModel
@@ -740,44 +819,51 @@ export async function sendAiRequestWithImage(
     image_url: { url: `data:${imageMimeType};base64,${b64}` },
   }));
 
-  const response = await fetchWithTimeout(
-    endpoint,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        ...(await builtinHeaders(config.type)),
+  const send = async (withModel: string) =>
+    fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          ...(await builtinHeaders(config.type)),
+        },
+        body: JSON.stringify({
+          model: withModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            {
+              role: 'user',
+              content: [...imageBlocks, { type: 'text', text: userText }],
+            },
+          ],
+          max_tokens: maxTokens,
+          temperature: 0.2,
+        }),
       },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          {
-            role: 'user',
-            content: [...imageBlocks, { type: 'text', text: userText }],
-          },
-        ],
-        max_tokens: maxTokens,
-        temperature: 0.2,
-      }),
-    },
-    VISION_REQUEST_TIMEOUT_MS
-  );
+      VISION_REQUEST_TIMEOUT_MS
+    );
+
+  const builtin = config.type === 'builtin';
+  let response = await send(model);
+  let errText = response.ok ? '' : await response.text().catch(() => '');
+  if (builtin && model !== BUILTIN_MODEL && isModelRefusal(response.status, errText)) {
+    response = await send(BUILTIN_MODEL);
+    errText = response.ok ? '' : await response.text().catch(() => '');
+  }
 
   if (!response.ok) {
-    const errText = await response.text().catch(() => '');
     if (isOverflowResponse(response.status, errText)) {
       throw new AiContextOverflowError(
         `Cererea AI depășește contextul (${response.status}): ${errText.slice(0, 200) || 'context length exceeded'}`
       );
     }
-    throw new Error(`Eroare AI (${response.status}): ${errText || 'Răspuns invalid de la server'}`);
+    throw new AiRequestError(response.status, errText, builtin);
   }
 
-  const data = (await response.json()) as OpenAiResponse;
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new Error('Răspuns gol de la asistentul AI.');
+  const content = readAiAnswer((await response.json()) as OpenAiResponse);
+  if (!content.trim()) throw new Error(EMPTY_ANSWER_MESSAGE);
 
   if (config.type === 'builtin') await incrementAiUsage();
 
@@ -786,13 +872,7 @@ export async function sendAiRequestWithImage(
 
 // ─── Trimitere cerere AI (OpenAI-compatible) ──────────────────────────────────
 
-export type AiRequestPurpose = 'chat' | 'extraction';
-
-export async function sendAiRequest(
-  messages: AiMessage[],
-  maxTokens = 500,
-  purpose: AiRequestPurpose = 'chat'
-): Promise<string> {
+export async function sendAiRequest(messages: AiMessage[], maxTokens = 500): Promise<string> {
   const config = await getAiConfig();
 
   const validationError = validateConfig(config);
@@ -804,12 +884,7 @@ export async function sendAiRequest(
     return runLocalInference(messages, maxTokens);
   }
 
-  // Eliberează contextul llama dacă mai e încărcat (no-op dacă nu) — schimbarea
-  // provider-ului din Setări nu mai impune restart de app. Fără asta, câțiva GB
-  // de RAM (modelul + KV cache) rămân ocupați și pot bloca fetch-ul HTTPS la
-  // modele mari sub presiune de memorie.
-  const { disposeLocalModel } = await import('./localModel');
-  await disposeLocalModel().catch(() => {});
+  await releaseLocalModel();
 
   const apiKey = config.type === 'builtin' ? BUILTIN_API_KEY : config.apiKey;
 
@@ -817,19 +892,12 @@ export async function sendAiRequest(
   if (config.type === 'builtin') {
     const used = await getAiUsageToday();
     if (used >= DAILY_AI_LIMIT) {
-      throw new Error(
-        `Ai atins limita de ${DAILY_AI_LIMIT} interogări pe zi cu Dosar AI.\n\n${AI_UNLIMITED_HINT}`
-      );
+      throw new Error(`${DAILY_LIMIT_MESSAGE}\n\n${AI_UNLIMITED_HINT}`);
     }
   }
 
   const baseUrl = (config.type === 'builtin' ? BUILTIN_URL : config.url).replace(/\/$/, '');
-  const model =
-    config.type === 'builtin'
-      ? purpose === 'extraction'
-        ? BUILTIN_EXTRACTION_MODEL
-        : BUILTIN_MODEL
-      : config.model;
+  const model = config.type === 'builtin' ? BUILTIN_MODEL : config.model;
   const endpoint = `${baseUrl}/chat/completions`;
 
   const headers: Record<string, string> = {
@@ -851,14 +919,11 @@ export async function sendAiRequest(
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    throw new Error(`Eroare AI (${response.status}): ${errText || 'Răspuns invalid de la server'}`);
+    throw new AiRequestError(response.status, errText, config.type === 'builtin');
   }
 
-  const data = (await response.json()) as OpenAiResponse;
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new Error('Răspuns gol de la asistentul AI.');
-  }
+  const content = readAiAnswer((await response.json()) as OpenAiResponse);
+  if (!content.trim()) throw new Error(EMPTY_ANSWER_MESSAGE);
 
   // Incrementează contorul zilnic (doar pentru builtin)
   if (config.type === 'builtin') {
@@ -877,7 +942,12 @@ export interface AiAnswererStatus {
   label: string;
   /** Răspunsurile din chat se generează pe telefon (nimic nu pleacă). */
   onDevice: boolean;
+  /** Cererile Dosar AI de azi sunt pe terminate: e momentul pentru o cheie proprie. */
+  suggestOwnKey: boolean;
 }
+
+/** De la câte cereri rămase recomandăm cheia proprie. */
+const OWN_KEY_SUGGESTION_AT = 3;
 
 /**
  * Descrierea afișată deasupra ambelor chat-uri, ca userul să știe mereu ce
@@ -889,7 +959,12 @@ export async function describeAiAnswerer(): Promise<AiAnswererStatus> {
   const onDevice = getAiRoute(config).text === 'device';
   switch (config.type) {
     case 'none':
-      return { unavailableReason, label: PROVIDER_DEFAULTS.none.label, onDevice: false };
+      return {
+        unavailableReason,
+        label: PROVIDER_DEFAULTS.none.label,
+        onDevice: false,
+        suggestOwnKey: false,
+      };
     case 'local': {
       const { LOCAL_MODEL_CATALOG } = await import('./localModel');
       const name = LOCAL_MODEL_CATALOG.find(m => m.id === config.model)?.name;
@@ -897,6 +972,7 @@ export async function describeAiAnswerer(): Promise<AiAnswererStatus> {
         unavailableReason,
         label: `${PROVIDER_DEFAULTS.local.label}, pe telefon${name ? ` · ${name}` : ''}`,
         onDevice,
+        suggestOwnKey: false,
       };
     }
     case 'builtin': {
@@ -905,6 +981,7 @@ export async function describeAiAnswerer(): Promise<AiAnswererStatus> {
         unavailableReason,
         label: `${PROVIDER_DEFAULTS.builtin.label}, în cloud · ${left} din ${DAILY_AI_LIMIT} cereri rămase azi`,
         onDevice,
+        suggestOwnKey: left <= OWN_KEY_SUGGESTION_AT,
       };
     }
     case 'external':
@@ -912,6 +989,7 @@ export async function describeAiAnswerer(): Promise<AiAnswererStatus> {
         unavailableReason,
         label: `${PROVIDER_DEFAULTS.external.label}, în cloud${config.model ? ` · ${config.model}` : ''}`,
         onDevice,
+        suggestOwnKey: false,
       };
   }
 }

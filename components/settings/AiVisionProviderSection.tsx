@@ -120,18 +120,16 @@ export function AiVisionProviderSection({
                 onChangeVision({ model: text });
                 onAnyChange();
               }}
-              placeholder="ex: claude-haiku-4-5"
+              placeholder="ex: mistral-small-latest"
               placeholderTextColor={C.textSecondary}
               autoCapitalize="none"
               autoCorrect={false}
             />
             <Text style={[styles.hint, { color: C.textSecondary, marginTop: 4 }]}>
               Modelul TREBUIE să suporte imagini (vision). Recomandat:{' '}
-              <Text style={styles.bold}>claude-haiku-4-5</Text> sau{' '}
-              <Text style={styles.bold}>claude-sonnet-4-6</Text> (Anthropic, $5 credit gratuit la
-              cont nou), <Text style={styles.bold}>gpt-4o</Text> (OpenAI),{' '}
-              <Text style={styles.bold}>pixtral-large-latest</Text> (Mistral, plătit) sau{' '}
-              <Text style={styles.bold}>pixtral-12b-2409</Text> (Mistral, free tier).
+              <Text style={styles.bold}>mistral-small-latest</Text> (Mistral, și pe planul gratuit),{' '}
+              <Text style={styles.bold}>claude-haiku-5-5</Text> (Anthropic) sau{' '}
+              <Text style={styles.bold}>gpt-4o</Text> (OpenAI).
             </Text>
           </View>
         </View>

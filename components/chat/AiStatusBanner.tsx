@@ -10,7 +10,11 @@ interface AiStatusBannerProps {
   label: string;
   /** Răspunsul se generează pe telefon. */
   onDevice: boolean;
+  /** Cererile gratuite de azi sunt pe terminate. */
+  suggestOwnKey: boolean;
   onOpenSettings: () => void;
+  /** Deschide direct „Cheie API proprie”. */
+  onUseOwnKey: () => void;
 }
 
 /**
@@ -22,7 +26,9 @@ export function AiStatusBanner({
   unavailableReason,
   label,
   onDevice,
+  suggestOwnKey,
   onOpenSettings,
+  onUseOwnKey,
 }: AiStatusBannerProps) {
   const scheme = useColorScheme();
   const palette = scheme === 'dark' ? dark : light;
@@ -52,21 +58,31 @@ export function AiStatusBanner({
   if (!label) return null;
 
   return (
-    <Pressable
-      style={styles.badge}
-      onPress={onOpenSettings}
-      accessibilityRole="button"
-      accessibilityLabel={`Răspunde: ${label}. Schimbă din Setări.`}
-    >
-      <Ionicons
-        name={onDevice ? 'phone-portrait-outline' : 'cloud-outline'}
-        size={14}
-        color={palette.textSecondary}
-      />
-      <Text style={[styles.badgeText, { color: palette.textSecondary }]} numberOfLines={2}>
-        Răspunde: {label}
-      </Text>
-    </Pressable>
+    <View>
+      <Pressable
+        style={styles.badge}
+        onPress={onOpenSettings}
+        accessibilityRole="button"
+        accessibilityLabel={`Răspunde: ${label}. Schimbă din Setări.`}
+      >
+        <Ionicons
+          name={onDevice ? 'phone-portrait-outline' : 'cloud-outline'}
+          size={14}
+          color={palette.textSecondary}
+        />
+        <Text style={[styles.badgeText, { color: palette.textSecondary }]} numberOfLines={2}>
+          Răspunde: {label}
+        </Text>
+      </Pressable>
+      {suggestOwnKey && (
+        <Pressable style={styles.ownKey} onPress={onUseOwnKey} accessibilityRole="button">
+          <Ionicons name="key-outline" size={14} color={primary} />
+          <Text style={[styles.ownKeyText, { color: primary }]}>
+            Pune cheia ta gratuită și scapi de limita zilnică →
+          </Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
 
@@ -94,4 +110,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   badgeText: { fontSize: 12, flexShrink: 1 },
+  ownKey: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+  },
+  ownKeyText: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
 });

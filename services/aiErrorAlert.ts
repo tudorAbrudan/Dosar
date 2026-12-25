@@ -11,36 +11,52 @@
  */
 
 import { Alert, Linking } from 'react-native';
-import { AI_KEY_GUIDE_URL, humanizeAiError } from './aiProvider';
+import { router } from 'expo-router';
+
+import { AI_KEY_GUIDE_URL, humanizeAiError, isAiLimitError } from './aiProvider';
 
 /**
- * Afișează eroarea AI, adăugând butonul „Deschide ghidul" când mesajul trimite
- * spre ghidul public. Titlul se alege automat: limită vs. eșec de analiză.
+ * Afișează eroarea AI. Când mesajul propune cheia proprie, alerta duce direct acolo.
+ * Titlul spune „limită” doar pentru o limită reală: „nelimitat” din textul de îndrumare
+ * făcea ca orice defecțiune să apară drept „Limită AI atinsă” (2026-12-25).
  *
  * @param e      Eroarea brută (se trece prin `humanizeAiError`).
  * @param extra  Text adăugat la final (ex. „completează manual câmpurile").
  */
 export function showAiErrorAlert(e: unknown, extra?: string): void {
   const msg = humanizeAiError(e);
-  const isLimit = msg.includes('limita') || msg.includes('limită');
   const hasGuide = msg.includes(AI_KEY_GUIDE_URL);
 
   // Linkul iese din corpul mesajului: rămâne doar ca buton, altfel apare de două
   // ori și lungește un text deja lung.
-  const body = hasGuide ? msg.replace(AI_KEY_GUIDE_URL, '').replace(/\s+$/, '') : msg;
+  const body = hasGuide
+    ? msg
+        .replace(` Ghid pas cu pas: ${AI_KEY_GUIDE_URL}`, '')
+        .replace(AI_KEY_GUIDE_URL, '')
+        .trimEnd()
+    : msg;
   const full = extra ? `${body}\n\n${extra}` : body;
 
   const buttons = hasGuide
     ? [
+        {
+          text: 'Pune cheia mea',
+          // cross-tab-back-audit-ignore: Setări e un tab; documentul în lucru rămâne în al lui
+          onPress: () => router.push('/(tabs)/setari?openAi=cheie'),
+        },
         {
           text: 'Deschide ghidul',
           onPress: () => {
             void Linking.openURL(AI_KEY_GUIDE_URL).catch(() => undefined);
           },
         },
-        { text: 'OK', style: 'cancel' as const },
+        { text: 'Nu acum', style: 'cancel' as const },
       ]
     : [{ text: 'OK' }];
 
-  Alert.alert(isLimit ? 'Limită AI atinsă' : 'AI nu a putut analiza documentul', full, buttons);
+  Alert.alert(
+    isAiLimitError(e) ? 'Limita de azi e atinsă' : 'AI nu a putut analiza documentul',
+    full,
+    buttons
+  );
 }

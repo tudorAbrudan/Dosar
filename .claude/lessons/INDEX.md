@@ -4,6 +4,7 @@ Cronologic, descrescător. Front-matter pe fiecare fișier: `date`, `tags`, `tri
 
 | Data | Subiect | Tags |
 |---|---|---|
+| 2026-12-25 | [„Nu mai e credit” era de fapt un model retras](2026-12-25-retired-ai-model.md) | ai, mistral, proxy, model, errors, byok, regression |
 | 2026-12-25 | [Ce trece de teste, dar nu de telefon: blocare, zile, sume, ștergere](2026-12-25-lock-dates-amounts.md) | app-lock, modal, date, timezone, ocr, filesystem, android, testing |
 | 2026-12-25 | [O copie rămasă în urmă nu e o editare; „nu pot citi” nu e „nu există”](2026-12-25-data-loss-review.md) | sharing, cloudkit, backup, restore, sqlite, transaction, data-loss, testing |
 | 2026-12-24 | [Linkurile și fișierele primite din afară se pierd fără nicio eroare](2026-12-24-ios-links-and-app-group.md) | ios, scene-delegate, deep-link, share-extension, entitlements, regression |

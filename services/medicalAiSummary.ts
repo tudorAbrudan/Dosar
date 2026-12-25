@@ -123,8 +123,7 @@ export async function generateAiSummary(
         { role: 'system', content: SYSTEM_AI_SUMMARY },
         { role: 'user', content: userMsg },
       ],
-      MAX_AI_SUMMARY_TOKENS,
-      'extraction'
+      MAX_AI_SUMMARY_TOKENS
     );
 
     let parsed: AiSummaryResult;

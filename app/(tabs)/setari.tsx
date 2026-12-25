@@ -133,8 +133,16 @@ export default function SetariScreen() {
   // status ajunge în Setări dar trebuie să caute singur secțiunea AI.
   const { openAi } = useLocalSearchParams<{ openAi?: string }>();
   useEffect(() => {
-    if (openAi === '1') setAiModalVisible(true);
+    if (!openAi) return;
+    // `cheie`: „Pune cheia ta” din chat sau din alerta de limită → direct pe modul
+    // „Cheie API proprie”, după ce formularul s-a încărcat din configurația salvată.
+    openOnOwnKeyRef.current = openAi === 'cheie';
+    setAiModalVisible(true);
+    // Golit, ca a doua apăsare să deschidă din nou modalul.
+    router.setParams({ openAi: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAi]);
+  const openOnOwnKeyRef = useRef(false);
   const [aiProviderType, setAiProviderType] = useState<AiProviderType>('none');
   const [aiProviderUrl, setAiProviderUrl] = useState('');
   const [aiProviderModel, setAiProviderModel] = useState('');
@@ -195,8 +203,11 @@ export default function SetariScreen() {
   // Formularul din modalul AI pornește mereu din configurația SALVATĂ: altfel,
   // după „Închide" fără „Salvează", la redeschidere apărea modul ales nesalvat
   // deși activ era altul.
-  const loadAiForm = useCallback(() => {
-    void aiProvider.getAiConfig().then(cfg => {
+  const loadAiForm = useCallback(async () => {
+    setAiTestStatus('idle');
+    setAiTestMessage('');
+    localModel.getSelectedModelId().then(setSelectedLocalModelId);
+    await aiProvider.getAiConfig().then(cfg => {
       setAiProviderType(cfg.type);
       setAiProviderUrl(cfg.url);
       setAiProviderModel(cfg.model);
@@ -213,20 +224,27 @@ export default function SetariScreen() {
         cfg.visionApiKey.trim() !== '';
       setAiSeparateVision(hasSeparate);
     });
-    localModel.getSelectedModelId().then(setSelectedLocalModelId);
-    setAiTestStatus('idle');
-    setAiTestMessage('');
   }, []);
 
   // La fiecare deschidere a modalului: formularul din config salvat, contorul Dosar AI
   // și alegerile per tip sensibil.
   useEffect(() => {
     if (!aiModalVisible) return;
-    loadAiForm();
-    setAiModalConsentChecked(aiConsentGiven);
+    void loadAiForm().then(async () => {
+      if (!openOnOwnKeyRef.current) return;
+      openOnOwnKeyRef.current = false;
+      savedExternalRef.current = await aiProvider.getExternalChatSnapshot();
+      await handleAiProviderSelect('external');
+    });
     aiProvider.getAiUsageToday().then(setBuiltinUsedToday);
     hasAnyPerTypeConsent().then(setHasSensitiveChoices);
-  }, [aiModalVisible, aiConsentGiven, loadAiForm]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiModalVisible, loadAiForm]);
+
+  // Separat: acordul se citește mai târziu, iar reîncărcarea formularului ar anula alegerea.
+  useEffect(() => {
+    if (aiModalVisible) setAiModalConsentChecked(aiConsentGiven);
+  }, [aiModalVisible, aiConsentGiven]);
 
   useEffect(() => {
     settings.getNotificationDays().then(setNotifDays);
@@ -236,7 +254,7 @@ export default function SetariScreen() {
     settings.getAiMedicalAllowed().then(setAiMedicalAllowedState);
     settings.getMedicalAppLockEnabled().then(setMedicalAppLockEnabledState);
     AsyncStorage.getItem(AI_CONSENT_KEY).then(v => setAiConsentGiven(v === 'true'));
-    loadAiForm();
+    void loadAiForm();
     // Snapshot „Cheie proprie" — persistat în AsyncStorage + SecureStore, deci
     // populat indiferent de tipul activ. Astfel, comutarea spre „Dosar AI" și
     // înapoi nu pierde URL/model/cheia API setate anterior.
@@ -489,13 +507,18 @@ export default function SetariScreen() {
       setSelectedLocalModelId(downloadedModelIds[0]);
     }
     if (type === 'external') {
-      setAiProviderUrl(savedExternalRef.current.url);
-      setAiProviderModel(savedExternalRef.current.model);
+      const url = savedExternalRef.current.url.trim() || aiProvider.OWN_KEY_DEFAULTS.url;
+      const model = savedExternalRef.current.model.trim() || aiProvider.OWN_KEY_DEFAULTS.model;
+      setAiProviderUrl(url);
+      setAiProviderModel(model);
       setAiApiKey(savedExternalRef.current.apiKey);
       setAiVisionUrl(savedExternalRef.current.visionUrl);
       setAiVisionModel(savedExternalRef.current.visionModel);
       setAiVisionApiKey(savedExternalRef.current.visionApiKey);
-      setAiChatModelSupportsVision(savedExternalRef.current.chatModelSupportsVision);
+      setAiChatModelSupportsVision(
+        savedExternalRef.current.chatModelSupportsVision ||
+          aiProvider.isOwnKeyDefaultModel(url, model)
+      );
       const hasSeparate =
         savedExternalRef.current.visionUrl.trim() !== '' ||
         savedExternalRef.current.visionModel.trim() !== '' ||

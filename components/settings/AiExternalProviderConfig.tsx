@@ -3,6 +3,7 @@ import Colors from '@/constants/Colors';
 import { primary } from '@/theme/colors';
 import { AiDisclosure } from './AiDisclosure';
 import { AiVisionProviderSection } from './AiVisionProviderSection';
+import { MistralKeyHelp } from './MistralKeyHelp';
 
 interface ChatFields {
   url: string;
@@ -51,6 +52,23 @@ export function AiExternalProviderConfig({
   const C = Colors[scheme];
   return (
     <View style={styles.container}>
+      {!chat.apiKey.trim() && <MistralKeyHelp scheme={scheme} />}
+      <View>
+        <Text style={[styles.label, { color: C.textSecondary }]}>Cheie API</Text>
+        <TextInput
+          style={[styles.input, { color: C.text, borderColor: C.border, backgroundColor: C.card }]}
+          value={chat.apiKey}
+          onChangeText={text => {
+            onChangeChat({ apiKey: text });
+            onAnyChange();
+          }}
+          placeholder="Lipește cheia aici"
+          placeholderTextColor={C.textSecondary}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+      </View>
       <View>
         <Text style={[styles.label, { color: C.textSecondary }]}>URL API</Text>
         <TextInput
@@ -65,22 +83,6 @@ export function AiExternalProviderConfig({
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
-        />
-      </View>
-      <View>
-        <Text style={[styles.label, { color: C.textSecondary }]}>Cheie API</Text>
-        <TextInput
-          style={[styles.input, { color: C.text, borderColor: C.border, backgroundColor: C.card }]}
-          value={chat.apiKey}
-          onChangeText={text => {
-            onChangeChat({ apiKey: text });
-            onAnyChange();
-          }}
-          placeholder="••••••••••"
-          placeholderTextColor={C.textSecondary}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
         />
       </View>
       <View>

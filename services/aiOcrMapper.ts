@@ -278,8 +278,7 @@ Răspunde DOAR cu JSON, fără text suplimentar.`;
         { role: 'system' as const, content: systemMessage },
         { role: 'user' as const, content: prompt },
       ],
-      400,
-      'extraction'
+      400
     );
   }
 
@@ -581,8 +580,7 @@ Răspunde DOAR cu JSON, fără text suplimentar.`;
         { role: 'system' as const, content: systemMessage },
         { role: 'user' as const, content: prompt },
       ],
-      MAPPER_MAX_TOKENS,
-      'extraction'
+      MAPPER_MAX_TOKENS
     );
   }
 
@@ -660,8 +658,7 @@ export async function mapUtilityInvoiceWithAi(
           { role: 'system' as const, content: systemMessage },
           { role: 'user' as const, content: prompt },
         ],
-        400,
-        'extraction'
+        400
       );
     }
     const parsed = extractFirstJsonObject(rawResponse);

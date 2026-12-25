@@ -19,6 +19,7 @@ import { useModelDownload } from '@/hooks/useModelDownload';
 import type { AiProviderType } from '@/services/aiProvider';
 import type { LocalModelEntry } from '@/services/localModel';
 import { AiModeCards } from '@/components/settings/AiModeCards';
+import { MistralKeyHelp } from '@/components/settings/MistralKeyHelp';
 
 interface AiStepProps {
   scheme: 'light' | 'dark';
@@ -141,6 +142,7 @@ export function AiStep({
 
       {aiProviderChoice === 'external' && (
         <View style={{ gap: 8, marginTop: 4 }}>
+          <MistralKeyHelp scheme={scheme} />
           <TextInput
             style={[
               styles.aiInput,
@@ -161,7 +163,7 @@ export function AiStep({
             ]}
             value={aiExternalApiKey}
             onChangeText={onChangeApiKey}
-            placeholder="Cheie API"
+            placeholder="Lipește cheia API aici"
             placeholderTextColor={C.textSecondary}
             secureTextEntry
             autoCapitalize="none"

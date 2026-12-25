@@ -18,6 +18,7 @@ export function useAiStatus(): UseAiStatusState {
     unavailableReason: null,
     label: '',
     onDevice: false,
+    suggestOwnKey: false,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +35,7 @@ export function useAiStatus(): UseAiStatusState {
         unavailableReason: 'Nu s-a putut verifica configurația AI. Deschide Setări → Asistent AI.',
         label: '',
         onDevice: false,
+        suggestOwnKey: false,
       });
     } finally {
       setLoading(false);

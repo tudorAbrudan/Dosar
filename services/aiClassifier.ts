@@ -168,8 +168,7 @@ export async function classifyDocument(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      400,
-      'extraction'
+      400
     );
   }
 
