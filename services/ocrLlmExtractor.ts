@@ -4,6 +4,7 @@ import type { VisionTier } from './aiProvider';
 import type { ExtractResult } from './ocrExtractors';
 import type { DocumentType } from '@/types';
 import { DOCUMENT_TYPE_LABELS, NO_EXPIRY_DOC_TYPES } from '@/types';
+import { reconcileWithText } from './ocr/reconcile';
 
 const MAX_OCR_CHARS = 3000;
 
@@ -49,13 +50,16 @@ const TALON_EXPIRY_RULE = `expiry_date pentru "talon" = data ULTIMEI inspecții 
   → în metadata pune: "itp_warning": "Nu am putut citi cu certitudine data ITP de pe ștampila cea mai de jos. Verifică talonul și completează manual data expirării ITP."
 
   INTERZIS:
-  - NU folosi câmpul I sau I.1 (data primei înmatriculări — din TRECUT).
-  - NU folosi câmpul B (emitere talon).
+  - NU folosi câmpul B (prima înmatriculare), I (înmatricularea curentă) sau I.1 (emiterea talonului): sunt din TRECUT.
   - NU folosi data tipărită din rând 1 dacă există ștampile pe rândurile următoare.
   - NU folosi o ștampilă mai veche dacă cea mai de jos e ilizibilă — pune null.
   - NU ghici. Null > dată inventată.
 
   Confuzii uzuale OCR: 0↔6, 0↔8, 1↔7, 2↔7. Dacă o dată pare în trecut pe o ștampilă recentă, recheck anul (ex. "2028" citit "2023").`;
+
+/** Rubricile comune ale talonului și CIV-ului (Ordinul MAI 1454/2006), pe cheile din `documentFields.ts`. */
+const CERTIFICATE_FIELDS_HINT =
+  'marca (D.1), model (D.3, denumirea comercială), vin (E, 17 caractere, fără I/O/Q), category (J, ex. "M1"), data_prima_inmatriculare (B, ZZ.LL.AAAA; NU I sau I.1), an_fabricatie (doar dacă scrie explicit), combustibil (P.3), cilindree_cm3 (P.1), putere_kw (P.2), masa_max_kg (F.1; NU G, masa în serviciu, tipărită lângă și mai mică), nr_locuri (S.1), culoare (R), serie_civ (seria cărții de identitate a vehiculului: o literă + 6 cifre; pe talon doar la câmpul Y, iar „Numărul certificatului" NU e seria CIV)';
 
 const BILET_TRIMITERE_EXPIRY_RULE = `expiry_date pentru "bilet_trimitere" = data_emiterii + 30 zile (afecțiune ACUTĂ/SUBACUTĂ) sau + 90 zile (afecțiune CRONICĂ). Reguli CNAS Romania:
 
@@ -82,11 +86,15 @@ const TYPE_CONFIG: Partial<Record<DocumentType, TypeConfig>> = {
     expiryRule: BILET_TRIMITERE_EXPIRY_RULE,
   },
   talon: {
-    fieldsHint:
-      'plate (nr. înmatriculare format "B 123 ABC"), marca (VW/Dacia etc.), model, vin (17 caractere, fără I/O/Q), itp_expiry_date (formatul ZZ.LL.AAAA, DOAR dacă expiry_date e completat — vezi regula de mai jos despre ștampila ITP)',
+    fieldsHint: `${CERTIFICATE_FIELDS_HINT}, plate (câmpul A, format "B 123 ABC"), itp_expiry_date (formatul ZZ.LL.AAAA, DOAR dacă expiry_date e completat — vezi regula de mai jos despre ștampila ITP)`,
     noteInstruction:
-      'Listează: marca/model, plate, VIN, capacitate cilindrică, propietar (C.2.1, C.2.2), data primei înmatriculări (câmpul I), număr certificat. NU include date ITP în notă — sunt în expiry_date.',
+      'Listează: marca/model, plate, VIN, capacitate cilindrică, proprietar (C.2.1, C.2.2), data primei înmatriculări (câmpul B), număr certificat. NU include date ITP în notă — sunt în expiry_date.',
     expiryRule: TALON_EXPIRY_RULE,
+  },
+  carte_auto: {
+    fieldsHint: `${CERTIFICATE_FIELDS_HINT}, omologare (câmpul K)`,
+    noteInstruction:
+      'Listează: marca/model, VIN, serie CIV, an fabricație, capacitate cilindrică, putere. Max 10 rânduri.',
   },
   factura: {
     fieldsHint:
@@ -298,7 +306,8 @@ function tryParseJson(text: string): ParsedMeta | null {
 function buildResultFromParsed(parsed: ParsedMeta, ocrFallback?: string): ExtractResult {
   const metadata: Record<string, string> = {};
   for (const [k, v] of Object.entries(parsed.metadata ?? {})) {
-    if (typeof v === 'string' && v.trim()) metadata[k] = v.trim();
+    const value = typeof v === 'number' ? String(v) : v;
+    if (typeof value === 'string' && value.trim()) metadata[k] = value.trim();
   }
   const ocrFromJson =
     typeof parsed.ocr_text === 'string' && parsed.ocr_text.trim()
@@ -533,7 +542,19 @@ export async function extractFieldsWithLlm(
     );
   }
 
-  const result = parseResponse(response, metaOnly ? ocrText : undefined);
+  const parsed = parseResponse(response, metaOnly ? ocrText : undefined);
+  // Textul citit pe telefon e primul: transcrierea AI-ului poate repeta greșeala lui.
+  const read = reconcileWithText(type, [ocrText, parsed.ocr_text ?? ''], {
+    fields: parsed.metadata,
+    issueDate: parsed.issue_date,
+    expiryDate: parsed.expiry_date,
+  });
+  const result: ExtractResult = {
+    ...parsed,
+    metadata: read.fields,
+    issue_date: read.issueDate,
+    expiry_date: read.expiryDate,
+  };
   // Safety net: dacă tipul nu are expirare, ignorăm orice expiry_date pe care
   // AI l-ar fi returnat (în ciuda instrucțiunilor din prompt).
   if (NO_EXPIRY_DOC_TYPES.has(type)) {

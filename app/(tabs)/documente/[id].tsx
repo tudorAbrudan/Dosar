@@ -62,7 +62,14 @@ import {
 } from '@/services/calendar';
 import { extractDocumentInfo, detectDocumentType, formatOcrSummary } from '@/services/ocr';
 import { ocrWithAutoRotate } from '@/services/ocrAutoRotate';
-import { extractFieldsForType } from '@/services/ocrExtractors';
+import { datesFor, extractFieldsForType, isCarPaper } from '@/services/ocrExtractors';
+import {
+  mergeCodes,
+  readAddedCarPage,
+  readDocumentCodes,
+  withCodes,
+  type DocumentCodes,
+} from '@/services/documentCodes';
 import { toFileUri } from '@/services/fileUtils';
 import { extractTextFromPdf, isPdfFile } from '@/services/pdfExtractor';
 import { buildDocumentPdfHtml, slugifyForPdfFilename } from '@/services/documentPdfExport';
@@ -84,6 +91,7 @@ import { useCustomTypes } from '@/hooks/useCustomTypes';
 import { useEntities } from '@/hooks/useEntities';
 import { useDocumentReadOnly } from '@/hooks/useShareReadOnly';
 import { ReadOnlyShareBanner } from '@/components/ReadOnlyShareBanner';
+import { applyItpReviewFlag, talonItpNeedsReview } from '@/services/vehicleStatus';
 import { DOCUMENT_FIELDS, EXPIRY_FIELD_LABEL } from '@/types/documentFields';
 import type { FieldDef } from '@/types/documentFields';
 import {
@@ -546,16 +554,16 @@ export default function DocumentDetailScreen() {
   async function runOcrOnNewPage(localPath: string, documentId: string) {
     try {
       // Pagină nou-adăugată — niciodată lock-uită; lăsăm auto-rotate să încerce
-      const { text, rotated } = await ocrWithAutoRotate(localPath, false);
+      const codes = await readDocumentCodes(localPath);
+      const { text, layoutText, rotated } = await ocrWithAutoRotate(localPath, false);
       if (rotated) await documentFileRewritten(documentId, localPath);
-      if (!text.trim()) return;
+      if (!text.trim() && !codes.policy) return;
       // Citit abia acum: cât a rulat OCR-ul, documentul putea fi editat sau reordonat.
       const currentDoc = await getDocumentById(documentId);
       if (!currentDoc) return;
 
-      const detectedType = detectDocumentType(text);
+      const detectedType = codes.policy ? 'rca' : detectDocumentType(text);
       const info = extractDocumentInfo(text);
-      const summary = formatOcrSummary(text, info);
 
       const effectiveType =
         detectedType && detectedType !== 'altul' && detectedType !== 'custom'
@@ -565,11 +573,15 @@ export default function DocumentDetailScreen() {
       // proprietate, etc.), nu scriem niciodată expiry_date — chiar dacă OCR
       // a găsit o dată în text (cel mai probabil e data emiterii).
       const allowExpiry = !NO_EXPIRY_DOC_TYPES.has(effectiveType);
+      const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(text, info);
       const updates: Parameters<typeof updateDocument>[1] = {
         type: effectiveType,
         issue_date: info.issue_date ?? currentDoc.issue_date,
         expiry_date: allowExpiry ? (info.expiry_date ?? currentDoc.expiry_date) : undefined,
         note: !currentDoc.note && summary ? summary : currentDoc.note,
+        ...(isCarPaper(effectiveType)
+          ? readAddedCarPage(currentDoc, effectiveType, { text, layoutText, codes })
+          : {}),
       };
       await updateDocument(currentDoc.id, updates);
       // Append textul OCR al noii pagini la cel existent
@@ -693,19 +705,23 @@ export default function DocumentDetailScreen() {
     try {
       // Scanează TOATE paginile, auto-rotează dacă e nevoie, combină textul
       const texts: string[] = [];
+      const layouts: string[] = [];
+      const pageCodes: DocumentCodes[] = [];
       let anyRotated = false;
       for (const page of allPages) {
         try {
+          pageCodes.push(await readDocumentCodes(page.file_path));
           if (isPdfFile(page.file_path)) {
             // ML Kit nu suportă PDF — încearcă extracție text din PDF
             const pdfText = await extractTextFromPdf(toFileUri(page.file_path));
             if (pdfText.trim()) texts.push(pdfText);
           } else {
-            const { text, rotated } = await ocrWithAutoRotate(
+            const { text, layoutText, rotated } = await ocrWithAutoRotate(
               page.file_path,
               page.orientation_locked
             );
             if (text.trim()) texts.push(text);
+            if (layoutText) layouts.push(layoutText);
             if (rotated) anyRotated = true;
           }
         } catch {
@@ -715,16 +731,16 @@ export default function DocumentDetailScreen() {
       if (anyRotated) setRotatedUris({});
 
       const combinedText = texts.join('\n');
-      if (!combinedText.trim()) {
+      const codes = mergeCodes(pageCodes);
+      if (!combinedText.trim() && !codes.policy) {
         Alert.alert('OCR', 'Nu s-a putut extrage text din imagini.');
         return;
       }
 
       const info = extractDocumentInfo(combinedText);
-      const summary = formatOcrSummary(combinedText, info);
 
       // Detectare tip document din text
-      const detectedType = detectDocumentType(combinedText);
+      const detectedType = codes.policy ? 'rca' : detectDocumentType(combinedText);
       const typeChanged =
         detectedType &&
         detectedType !== 'altul' &&
@@ -733,12 +749,21 @@ export default function DocumentDetailScreen() {
 
       // Extracție structurată per tip document (folosim tipul detectat dacă există)
       const effectiveType = (typeChanged ? detectedType : doc?.type) ?? doc?.type ?? 'altul';
-      const extracted = extractFieldsForType(effectiveType, combinedText);
+      const extracted = withCodes(
+        effectiveType,
+        extractFieldsForType(effectiveType, combinedText, layouts.join('\n')),
+        codes
+      );
       // Pentru tipuri NO_EXPIRY (certificate stare civilă, diplome, acte etc.)
       // ignorăm orice expiry_date extras din OCR — de regulă e data emiterii.
       const allowExpiry = !NO_EXPIRY_DOC_TYPES.has(effectiveType);
-      const newExpiry = allowExpiry ? (extracted.expiry_date ?? info.expiry_date) : undefined;
-      const newIssue = extracted.issue_date ?? info.issue_date;
+      const { issue_date: newIssue, expiry_date: newExpiry } = datesFor(
+        effectiveType,
+        extracted,
+        info
+      );
+
+      const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(combinedText, info);
 
       // Rezumat câmpuri găsite pentru alert
       const found: string[] = [];
@@ -784,7 +809,13 @@ export default function DocumentDetailScreen() {
                   note: !doc!.note && summary ? summary : doc!.note,
                   file_path: doc!.file_path,
                   auto_delete: doc!.auto_delete,
-                  metadata: mergedMeta,
+                  // Data ITP citită automat rămâne „de verificat" până o confirmă omul.
+                  metadata: applyItpReviewFlag(
+                    mergedMeta,
+                    typeChanged ? effectiveType : doc!.type,
+                    finalExpiry ?? '',
+                    talonItpNeedsReview(doc!) ? '' : (doc!.expiry_date ?? '')
+                  ),
                 });
                 await setDocumentOcrText(doc!.id, combinedText);
                 const updated = await getDocumentById(doc!.id);

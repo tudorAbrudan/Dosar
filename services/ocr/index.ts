@@ -8,6 +8,7 @@
 import type { DocumentType } from '@/types';
 import { NO_EXPIRY_DOC_TYPES } from '@/types';
 import type { ExtractResult } from './types';
+import { isVehicleCertificate } from './certificate';
 
 import {
   extractBuletin,
@@ -53,8 +54,16 @@ import { extractStingator, extractGeneric } from './misc';
 export type { ExtractResult } from './types';
 export { isKnownUtilitySupplier } from './suppliers';
 
-export function extractFieldsForType(type: DocumentType | string, text: string): ExtractResult {
-  const result = extractFieldsForTypeInner(type, text);
+/**
+ * @param layoutText același document așezat pe rânduri după poziție (`reconstructLayout`), pentru
+ *   rubricile pe care textul brut le desparte de valoare
+ */
+export function extractFieldsForType(
+  type: DocumentType | string,
+  text: string,
+  layoutText = ''
+): ExtractResult {
+  const result = extractFieldsForTypeInner(type, text, layoutText);
   // Safety net: tipurile fără expirare nu trebuie să capete expiry_date —
   // chiar dacă regex-ul a prins o dată în document.
   if (NO_EXPIRY_DOC_TYPES.has(type as DocumentType)) {
@@ -63,7 +72,11 @@ export function extractFieldsForType(type: DocumentType | string, text: string):
   return result;
 }
 
-function extractFieldsForTypeInner(type: DocumentType | string, text: string): ExtractResult {
+function extractFieldsForTypeInner(
+  type: DocumentType | string,
+  text: string,
+  layoutText: string
+): ExtractResult {
   switch (type) {
     case 'buletin':
       return extractBuletin(text);
@@ -72,9 +85,9 @@ function extractFieldsForTypeInner(type: DocumentType | string, text: string): E
     case 'permis_auto':
       return extractPermisAuto(text);
     case 'talon':
-      return extractTalonDoc(text);
+      return extractTalonDoc(text, layoutText);
     case 'carte_auto':
-      return extractCarteAuto(text);
+      return extractCarteAuto(text, layoutText);
     case 'rca':
       return extractRca(text);
     case 'itp':
@@ -130,4 +143,27 @@ function extractFieldsForTypeInner(type: DocumentType | string, text: string): E
     default:
       return extractGeneric(text);
   }
+}
+
+/**
+ * Actele mașinii au datele la locuri fixe (rubrici, perioada poliței). Ghicitul generic din
+ * `extractDocumentInfo` greșește la ele: ia ITP-ul drept emitere sau ultima dată din text drept expirare.
+ */
+export function isCarPaper(type: DocumentType | string): boolean {
+  return type === 'rca' || isVehicleCertificate(type);
+}
+
+/** Datele de pus în fișă: cele citite de extractorul tipului, altfel cele ghicite, unde are sens. */
+export function datesFor(
+  type: DocumentType | string,
+  extracted: ExtractResult,
+  guessed: { issue_date?: string; expiry_date?: string }
+): { issue_date?: string; expiry_date?: string } {
+  const guess = isCarPaper(type) ? {} : guessed;
+  return {
+    issue_date: extracted.issue_date ?? guess.issue_date,
+    expiry_date: NO_EXPIRY_DOC_TYPES.has(type as DocumentType)
+      ? undefined
+      : (extracted.expiry_date ?? guess.expiry_date),
+  };
 }

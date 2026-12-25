@@ -33,7 +33,7 @@ export const DOC_TYPE_AI_REGISTRY: Partial<Record<DocumentType, AiTypeEntry>> = 
   },
   talon: {
     label: DOCUMENT_TYPE_LABELS.talon,
-    aliases: ['talon', 'certificat de înmatriculare', 'CIV'],
+    aliases: ['talon', 'certificat de înmatriculare'],
     description: 'Certificatul de înmatriculare al unui vehicul (talon).',
     distinguishingMarks: [
       'Câmpuri A, B, C, D, E, F (caroserie, motor, masă)',
@@ -43,9 +43,9 @@ export const DOC_TYPE_AI_REGISTRY: Partial<Record<DocumentType, AiTypeEntry>> = 
   },
   carte_auto: {
     label: DOCUMENT_TYPE_LABELS.carte_auto,
-    aliases: ['carte auto', 'carte de identitate vehicul', 'CIV format vechi'],
+    aliases: ['carte auto', 'carte de identitate vehicul', 'CIV'],
     description:
-      'Carte de identitate a vehiculului (document complementar talonului, format vechi).',
+      'Cartea de identitate a vehiculului (CIV): document separat de talon, fără număr de înmatriculare.',
   },
   rca: {
     label: DOCUMENT_TYPE_LABELS.rca,

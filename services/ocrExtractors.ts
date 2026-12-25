@@ -4,4 +4,4 @@
  * care îl importă direct (`app/(tabs)/documente/*.tsx`, `services/ocrLlmExtractor.ts`).
  */
 export type { ExtractResult } from './ocr/index';
-export { extractFieldsForType, isKnownUtilitySupplier } from './ocr/index';
+export { extractFieldsForType, isKnownUtilitySupplier, datesFor, isCarPaper } from './ocr/index';

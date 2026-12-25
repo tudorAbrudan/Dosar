@@ -13,11 +13,7 @@ export function parseDate(s: string): string | undefined {
  * Caută prima dată DD.MM.YYYY găsită pe o linie care matchează `keyword`,
  * sau pe următoarele `windowLines` linii. Returnează YYYY-MM-DD sau undefined.
  */
-export function findDateNear(
-  text: string,
-  keyword: RegExp,
-  windowLines = 1
-): string | undefined {
+export function findDateNear(text: string, keyword: RegExp, windowLines = 1): string | undefined {
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (keyword.test(lines[i])) {
@@ -42,4 +38,39 @@ export function firstDate(text: string): string | undefined {
 /** Convertește MM/YYYY în număr comparabil (YYYYMM) pentru sortare/comparare. */
 export function mmYyyyToSortKey(mm: string, yyyy: string): number {
   return parseInt(yyyy) * 100 + parseInt(mm);
+}
+
+/**
+ * Perioada unei polițe auto: două date din text între care sunt exact 1–12 luni minus o zi
+ * („14.11.2026 – 13.11.2027"). Regula ține indiferent cum așază OCR-ul etichetele și nu confundă
+ * începutul cu data emiterii. La mai multe perechi (Carte Verde + contract) câștigă cea mai lungă.
+ */
+export function findPolicyPeriod(text: string): { from: string; to: string } | undefined {
+  const dates = [
+    ...new Set(
+      [...text.matchAll(/\b(\d{2})[.\/-](\d{2})[.\/-](\d{4})\b/g)].map(
+        m => `${m[3]}-${m[2]}-${m[1]}`
+      )
+    ),
+  ].sort();
+  let best: { from: string; to: string; months: number } | undefined;
+  for (const from of dates) {
+    for (const to of dates) {
+      if (to <= from) continue;
+      const months = wholeMonths(from, to);
+      if (months && (!best || months >= best.months)) best = { from, to, months };
+    }
+  }
+  return best && { from: best.from, to: best.to };
+}
+
+/** Câte luni (1–12) acoperă intervalul, dacă se termină cu o zi înainte de aceeași zi a lunii. */
+function wholeMonths(from: string, to: string): number | undefined {
+  const [y, m, d] = from.split('-').map(Number);
+  for (let months = 1; months <= 12; months++) {
+    const end = new Date(Date.UTC(y, m - 1 + months, d));
+    end.setUTCDate(end.getUTCDate() - 1);
+    if (end.toISOString().slice(0, 10) === to) return months;
+  }
+  return undefined;
 }

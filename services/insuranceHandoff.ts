@@ -4,7 +4,8 @@
  * Singurul loc din aplicație care trimite date din documente către asigra.ro:
  * - pleacă DOAR câmpurile numite aici, din talon / CIV / RCA / ITP și, dacă
  *   userul alege un proprietar, din buletin și fișa persoanei, sau fișa firmei. Niciodată poze, text OCR,
- *   note, `private_notes` sau date medicale — nu se serializează un `Document`;
+ *   note, `private_notes` sau date medicale — nu se serializează un `Document`. Rubricile lipsă din
+ *   fișa talonului se citesc pe telefon din textul lui OCR; pleacă doar valoarea rubricii;
  * - pleacă DOAR la apăsarea butonului din ecranul `oferta-rca`, care arată fiecare
  *   valoare înainte;
  * - datele merg în corpul cererii; URL-ul deschis în browser are doar un token
@@ -16,7 +17,9 @@ import { getDocumentById, getDocumentsByEntity, getEntityLinks } from './documen
 import { getCompanies, getPersons, getVehicles } from './entities';
 import { getFuelRecords } from './fuel';
 import { getInsuranceOfferQuery, type InsuranceOfferPlacement } from './insuranceOffers';
+import { completeCertificateFields } from './ocr/certificate';
 import { formatIsoDateRo, resolveItpExpiry, talonItpNeedsReview } from './vehicleStatus';
+import { repairVin } from './vin';
 
 const TIMEOUT_MS = 10_000;
 
@@ -32,6 +35,10 @@ export interface HandoffVehicle {
   enginePower?: number;
   totalWeight?: number;
   seats?: number;
+  /** Seria cărții de identitate a vehiculului (rubrica Y pe talonul vechi). */
+  civSeries?: string;
+  /** Rubrica B, AAAA-LL-ZZ. */
+  firstRegistration?: string;
   itpExpiresOn?: string;
 }
 
@@ -105,6 +112,11 @@ function isoDate(value: string | undefined): string | undefined {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : undefined;
 }
 
+/** Datele din fișe sunt scrise ca pe document, ZZ.LL.AAAA. */
+function isoFromRo(value: string | undefined): string | undefined {
+  return isoDate(value?.trim().replace(/^(\d{2})[./-](\d{2})[./-](\d{4})$/, '$3-$2-$1'));
+}
+
 /** Scoate cheile fără valoare, ca ecranul și cererea să arate doar ce există. */
 function compact<T extends object>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
@@ -126,16 +138,19 @@ export function buildVehicleHandoff(
   const sources = [
     ...docs.filter(d => d.type === 'talon'),
     ...docs.filter(d => d.type === 'carte_auto'),
-  ];
+  ].map(d => completeCertificateFields(d.type, d.metadata, d.ocr_text));
   const rca = latestByExpiry(docs, 'rca') ?? docs.find(d => d.type === 'rca');
   const from = (key: string): string | undefined =>
-    sources.map(d => d.metadata?.[key]?.trim()).find(v => !!v);
+    sources.map(fields => fields[key]?.trim()).find(v => !!v);
   const itp = resolveItpExpiry(docs);
+  const vin = from('vin');
+  const civ = from('serie_civ')?.replace(/\s/g, '').toUpperCase();
 
   return compact<RcaHandoffData>({
     vehicle: compact<HandoffVehicle>({
       licensePlate: clean(from('plate') ?? plateNumber ?? rca?.metadata?.plate, 20),
-      vin: clean(from('vin'), 30)?.replace(/\s/g, '').toUpperCase(),
+      // I, O și Q nu există într-o serie standard: rămase dintr-o citire veche, sunt 1 și 0.
+      vin: vin ? clean(repairVin(vin), 17) : undefined,
       brand: clean(from('marca'), 50),
       model: clean(from('model'), 50),
       category: clean(from('category'), 20),
@@ -146,12 +161,36 @@ export function buildVehicleHandoff(
       enginePower: parseWhole(from('putere_kw')),
       totalWeight: parseWhole(from('masa_max_kg')),
       seats: parseWhole(from('nr_locuri')),
+      civSeries: civ && /^[A-Z]\d{6,7}$/.test(civ) ? civ : undefined,
+      firstRegistration: isoFromRo(from('data_prima_inmatriculare')),
       // O dată ITP citită automat și neconfirmată de user nu pleacă.
       itpExpiresOn: itp && !talonItpNeedsReview(itp.doc) ? isoDate(itp.iso) : undefined,
     }),
     policyEndsOn: isoDate(rca?.expiry_date),
     mileage,
   });
+}
+
+/**
+ * Ce cere formularul de ofertă și nu avem în aplicație, cu locul de unde se poate lua. Fără lista asta,
+ * un câmp gol pe asigra.ro pare o dată pierdută pe drum.
+ */
+export function missingFields(data: RcaHandoffData): HandoffField[] {
+  const v = data.vehicle;
+  const rows: [boolean, string, string][] = [
+    [!!v.vin, 'Serie de șasiu (VIN)', 'Pe talon, rubrica E'],
+    [!!v.totalWeight, 'Masă maximă', 'Pe talon, rubrica F.1'],
+    [
+      !!v.civSeries,
+      'Serie CIV',
+      'În cartea de identitate a mașinii, lângă codul de bare. Talonul nou nu o are; pe cel vechi e la rubrica Y',
+    ],
+    [!!v.firstRegistration, 'Prima înmatriculare', 'Pe talon, rubrica B'],
+    [!!v.itpExpiresOn, 'Expirare ITP', 'Completează sau confirmă data ITP pe talon'],
+    [!!data.policyEndsOn, 'Expirare RCA actual', 'Adaugă polița RCA la mașină'],
+    [!!data.mileage, 'Kilometraj', 'Scrie kilometrii la o alimentare'],
+  ];
+  return rows.filter(([known]) => !known).map(([, label, value]) => ({ label, value }));
 }
 
 /** Asigra poate căuta mașina doar după număr sau VIN. */
@@ -266,6 +305,8 @@ export function vehicleFields({
     ['Putere (kW)', v.enginePower],
     ['Masă maximă (kg)', v.totalWeight],
     ['Locuri', v.seats],
+    ['Serie CIV', v.civSeries],
+    ['Prima înmatriculare', v.firstRegistration && formatIsoDateRo(v.firstRegistration)],
     ['ITP valabil până la', v.itpExpiresOn && formatIsoDateRo(v.itpExpiresOn)],
     ['RCA valabil până la', policyEndsOn && formatIsoDateRo(policyEndsOn)],
     ['Kilometraj', mileage],
