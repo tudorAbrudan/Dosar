@@ -1,0 +1,21 @@
+# Dosar: Acte & Documente
+
+> Aplicație gratuită pentru iPhone și iPad, în limba română, pentru acte și documente personale: scanează actul, îi citește datele și anunță înainte să expire. Fără cont, fără reclame, fără abonament.
+
+- Potrivită pentru: cine vrea alerte la RCA, ITP, CASCO, rovinietă, buletin, permis sau pașaport și toate actele familiei într-un loc.
+- Platforme: iPhone și iPad, iOS 16 sau mai nou. Android e în lucru, nu e publicat.
+- Preț: 0 lei. Dosar AI include 10 cereri gratuite pe zi; cu model local sau cheie proprie, aplicația nu pune limită.
+- Citire automată: talon, poliță RCA (și codul QR de pe Cartea Verde), buletin, facturi, bonuri de carburant.
+- Mașină: termene RCA, ITP și rovinietă, consum și cost de carburant, revizii pe kilometri sau luni.
+- Date: documentele stau pe telefon. Pleacă doar la alegerea utilizatorului: backup în iCloud-ul propriu, partajare, asistent AI din cloud (server în UE care nu păstrează conținutul, apoi Mistral AI) sau ofertă RCA pe asigra.ro. Modelul AI local nu trimite nimic.
+- Ce nu face: nu e aplicație oficială a statului, nu înlocuiește actele cerute în original și nu plătește RCA, ITP sau rovinieta.
+- Dezvoltator: Tudor Abrudan, România.
+
+## Pagini
+
+- [App Store](https://apps.apple.com/ro/app/dosar-acte-documente/id6760576986): descărcare, versiune, recenzii
+- [Pagina principală](https://tudorabrudan.github.io/Dosar/): funcții, capturi, întrebări frecvente
+- [Gestiune auto](https://tudorabrudan.github.io/Dosar/gestiune-auto.html): RCA, ITP, talon, consum, revizii
+- [Ce acte arăți la control din 20 decembrie 2026](https://tudorabrudan.github.io/Dosar/acte-control-trafic.html): Legea 230/2026, pe scurt
+- [Suport](https://tudorabrudan.github.io/Dosar/support.html): ghiduri și întrebări
+- [Politica de confidențialitate](https://tudorabrudan.github.io/Dosar/legal/privacy_ro.html)

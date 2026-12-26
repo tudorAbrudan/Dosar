@@ -3,55 +3,44 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://tudorabrudan.github.io/Dosar/</loc>
-    <changefreq>weekly</changefreq>
+    <lastmod>2026-12-26</lastmod>
     <priority>1.0</priority>
     <image:image>
-      <image:loc>https://tudorabrudan.github.io/Dosar/screen_home_dark.jpeg</image:loc>
-      <image:title>Dosar — dashboard cu documente și expirări</image:title>
+      <image:loc>https://tudorabrudan.github.io/Dosar/dosar-acasa.jpg</image:loc>
+      <image:title>Dosar — actele și ce expiră în 30 de zile</image:title>
     </image:image>
     <image:image>
-      <image:loc>https://tudorabrudan.github.io/Dosar/screen_acte.jpeg</image:loc>
-      <image:title>Dosar — listă documente</image:title>
+      <image:loc>https://tudorabrudan.github.io/Dosar/dosar-act-scanat.jpg</image:loc>
+      <image:title>Dosar — act scanat, cu datele citite automat</image:title>
     </image:image>
     <image:image>
-      <image:loc>https://tudorabrudan.github.io/Dosar/screen_entitati.jpeg</image:loc>
-      <image:title>Dosar — entități (persoane, vehicule, proprietăți)</image:title>
+      <image:loc>https://tudorabrudan.github.io/Dosar/dosar-masina-rca-itp.jpg</image:loc>
+      <image:title>Dosar — mașina, cu RCA, ITP și rovinietă</image:title>
     </image:image>
     <image:image>
-      <image:loc>https://tudorabrudan.github.io/Dosar/screen_expirari.jpeg</image:loc>
-      <image:title>Dosar — ecran expirări documente</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://tudorabrudan.github.io/Dosar/screen_vehicul_detaliu.jpeg</image:loc>
-      <image:title>Dosar — detaliu vehicul cu RCA, ITP și consum</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://tudorabrudan.github.io/Dosar/screen_document_ocr.jpeg</image:loc>
-      <image:title>Dosar — document scanat cu OCR automat</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://tudorabrudan.github.io/Dosar/screen_ai_chat.jpeg</image:loc>
-      <image:title>Dosar — asistent AI integrat</image:title>
+      <image:loc>https://tudorabrudan.github.io/Dosar/dosar-expirari.jpg</image:loc>
+      <image:title>Dosar — documentele, în ordinea expirării</image:title>
     </image:image>
   </url>
   <url>
+    <loc>https://tudorabrudan.github.io/Dosar/acte-control-trafic.html</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.9</priority>
+  </url>
+  <url>
     <loc>https://tudorabrudan.github.io/Dosar/support.html</loc>
-    <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://tudorabrudan.github.io/Dosar/gestiune-auto.html</loc>
-    <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://tudorabrudan.github.io/Dosar/legal/privacy_ro.html</loc>
-    <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
     <loc>https://tudorabrudan.github.io/Dosar/legal/terms_ro.html</loc>
-    <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
 </urlset>

@@ -32,6 +32,8 @@
         ]
       },
       "infoPlist": {
+        "CFBundleDevelopmentRegion": "ro",
+        "CFBundleLocalizations": ["ro"],
         "CKSharingSupported": true,
         "UIBackgroundModes": [
           "remote-notification"
