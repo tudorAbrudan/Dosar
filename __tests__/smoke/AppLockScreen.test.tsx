@@ -1,10 +1,17 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { AppState } from 'react-native';
 
 import AppLockScreen from '@/components/AppLockScreen';
 
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
+
+// Ecranul se demontează cât ceasul e încă fals: `StatusBar` anulează la demontare un `setImmediate`,
+// iar unul fals dat ceasului real oprește toate `setImmediate` pe Node 20 (CI) și jest nu se mai închide.
+afterEach(() => {
+  cleanup();
+  jest.useRealTimers();
+});
 
 it('în pauză arată cât mai e de așteptat și nu primește alt PIN', async () => {
   jest.useFakeTimers();
@@ -35,7 +42,6 @@ it('în pauză arată cât mai e de așteptat și nu primește alt PIN', async (
   act(() => void jest.advanceTimersByTime(31_000));
   expect(screen.queryByText(/Prea multe/)).toBeNull();
   expect(screen.getByPlaceholderText('PIN').props.editable).toBe(true);
-  jest.useRealTimers();
 });
 
 it('anularea Face ID lasă câmpul de PIN; promptul revine doar după ieșirea din aplicație', async () => {
@@ -66,5 +72,4 @@ it('anularea Face ID lasă câmpul de PIN; promptul revine doar după ieșirea d
   expect(onUnlockBiometric).toHaveBeenCalledTimes(1);
   await go('inactive', 'background', 'active');
   expect(onUnlockBiometric).toHaveBeenCalledTimes(2);
-  jest.useRealTimers();
 });
