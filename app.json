@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dosar",
     "slug": "dosar-documente",
-    "version": "3.20.0",
+    "version": "3.20.1",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "acte",
@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ax.documente",
-      "buildNumber": "86",
+      "buildNumber": "87",
       "deploymentTarget": "16.0",
       "usesIcloudStorage": true,
       "entitlements": {
@@ -33,7 +33,9 @@
       },
       "infoPlist": {
         "CFBundleDevelopmentRegion": "ro",
-        "CFBundleLocalizations": ["ro"],
+        "CFBundleLocalizations": [
+          "ro"
+        ],
         "CKSharingSupported": true,
         "UIBackgroundModes": [
           "remote-notification"
@@ -65,7 +67,7 @@
     },
     "android": {
       "package": "com.ax.documente",
-      "versionCode": 86,
+      "versionCode": 87,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png",
