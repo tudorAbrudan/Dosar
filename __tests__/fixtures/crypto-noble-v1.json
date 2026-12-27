@@ -1,0 +1,32 @@
+{
+  "salt": "AQgPFh0kKzI5QEdOVVxjag==",
+  "passwords": [
+    {
+      "password": "parola-mea",
+      "iterations": 100000,
+      "key": "LX8twfd68nD/GCBztUahPDt+8APK9xeGox83YqkMAbo=",
+      "verify": "yMfGxcTDwsHAv769jvWG1gBj362DV7Ghimdy/vEImMuhZCQW/9IlSD80CyS2vQ==",
+      "text": "yMfGxcTDwsHAv769Djen7iVI+4Gya5uZp00DgcRzi4HCL/6lFgN1VsPLHX6Yneh4RWwyXjI=",
+      "empty": "yMfGxcTDwsHAv769ZVhPXL23a1NDP1EVSmVXYA==",
+      "withAad": "yMfGxcTDwsHAv769qda64jbSSgCgWEUBASYOJpeCsB1p"
+    },
+    {
+      "password": "Șarpe & țânțar 🔒",
+      "iterations": 100000,
+      "key": "0oeiI2USbCbIIEnubZ8GboFJq+6cyhPsHtvfcCNw/Pk=",
+      "verify": "yMfGxcTDwsHAv769TxHD4UTv9gt3EiC0QlcvwWpI1xhCehlqu7YQO6dveDdJug==",
+      "text": "yMfGxcTDwsHAv769z9Pi2WHE0idGLgqMb31evl8zunSkwHYt9aHNLNeTDbzT/fslykD3+9Y=",
+      "empty": "yMfGxcTDwsHAv769+4D1avUy4l+iSrKgXtukNg==",
+      "withAad": "yMfGxcTDwsHAv769aDL/1XIYYQge44ZAwRMxGPGRBfaA"
+    },
+    {
+      "password": "ABCD-2345",
+      "iterations": 1000,
+      "key": "fUx35GYyKAA8HlhdIBRxvXQjVEJObIRfiNoPMQhJxGE=",
+      "verify": "yMfGxcTDwsHAv769RAhcUuqOpOU0CQsAT53ZG5wfq8qppxFnYlR9ejStm+6EcA==",
+      "text": "yMfGxcTDwsHAv769xMp9as+lgMkFNSE4YreoZKlkkD8H6Rcg88DWlch8ZVH+5ygJu7sMGwM=",
+      "empty": "yMfGxcTDwsHAv769mx+kwXc6xswlEi+HjK1ckQ==",
+      "withAad": "yMfGxcTDwsHAv769YytgZtyVGYNycVcE4/jbIf+bGbCS"
+    }
+  ]
+}

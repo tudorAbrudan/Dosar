@@ -6,7 +6,7 @@
  */
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { gcm } from '@noble/ciphers/aes.js';
+import { open } from '@/modules/device-crypto/src';
 
 /** Cheia SecureStore sub care e păstrată cheia master AES (folosită doar la
  * decriptarea de migrare a datelor vechi `_enc`). */
@@ -186,11 +186,7 @@ async function decryptField(blob: Uint8Array, medicalRecordId: string): Promise<
   if (blob.length < IV_LEN + 16) {
     throw new Error('Blob criptat invalid (prea scurt).');
   }
-  const iv = blob.subarray(0, IV_LEN);
-  const cipher = blob.subarray(IV_LEN);
-  const aad = utf8ToBytes(medicalRecordId);
-  const plain = gcm(key, iv, aad).decrypt(cipher);
-  return bytesToUtf8(plain);
+  return bytesToUtf8(open(blob, key, utf8ToBytes(medicalRecordId)));
 }
 
 /**

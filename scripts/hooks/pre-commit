@@ -107,6 +107,9 @@ node scripts/silent-ai-catch-audit.js --strict
 echo "▸ Reading merge audit (strict)..."
 node scripts/reading-merge-audit.js --strict
 
+echo "▸ Own crypto audit (strict — criptare doar din sistemul telefonului)..."
+node scripts/own-crypto-audit.js --strict
+
 echo "▸ AI vision payload audit (imagini necomprimate trimise la AI)..."
 node scripts/ai-vision-payload-audit.js --strict
 
