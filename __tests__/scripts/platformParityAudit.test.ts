@@ -16,6 +16,7 @@ describe('platform-parity-audit', () => {
     ['selector direct', `await DocumentPicker.getDocumentAsync({})`, 'PICKER'],
     ['Alert.prompt', `Alert.prompt('t')`, 'IOS-API'],
     ['ramură fără explicație', `if (Platform.OS === 'ios') start();`, 'BRANCH'],
+    ['iCloud fără varianta Android', `const a = <Text>Salvat în iCloud</Text>`, 'TEXT'],
     ['text de iOS', `const a = <Text>Deschide cu Face ID</Text>`, 'TEXT'],
   ])('prinde: %s', (_n, src, rule) => expect(rules(src)).toContain(rule));
 

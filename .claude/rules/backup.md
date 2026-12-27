@@ -15,7 +15,7 @@ paths:
 |-----------|---------|------|
 | Fișiere documente | Device local (`expo-file-system` DocumentsDirectory) | Sursă primară |
 | Metadate (DB) | SQLite local (`expo-sqlite`) | Sursă primară |
-| Backup | ZIP manual (ambele platforme) + iCloud Drive (`cloudSync.ts`, doar iOS) | Copie externă |
+| Backup | ZIP manual + automat: iCloud Drive pe iOS, Google Drive pe Android (`cloudSync.ts`) | Copie externă |
 | Format backup | **ZIP** (fișier `.zip`) conținând manifest JSON + fișiere organizate | Version 16 (`exportBackup`) |
 
 **Nu există backend pentru date.** Tot ce nu e pe device sau în iCloud e pierdut.
@@ -161,7 +161,8 @@ Orice modificare de schemă SQLite (tabel/coloană nouă, redenumire, ștergere)
 
 ### Servicii cloud
 
-- `services/cloudStorage.ts` — wrapper peste `react-native-cloud-storage`
+- `services/cloudStorage.ts` — alege cloudul: `react-native-cloud-storage` (iCloud) sau `services/googleDrive/` (Android). `exists` / `listDir` / `deleteFile` aruncă la eroare: „nu pot citi” nu înseamnă „nu există”
+- `services/googleDrive/` — `auth.ts` (token, prin `modules/google-drive-auth`), `account.ts` (conectare), `client.ts` (API v3), `storage.ts` (căi → ID-uri). Testat cu `__tests__/helpers/fakeDrive.ts`
 - `services/cloudSync.ts` — orchestrator (queue, upload manifest, snapshot, restore)
 - `services/cloudCrypto.ts` — AES-256-GCM + PBKDF2 (opțional, configurabil)
 - `services/manifestHash.ts` — serializare canonică + SHA-256 deduplication

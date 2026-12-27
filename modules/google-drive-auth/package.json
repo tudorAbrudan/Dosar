@@ -1,0 +1,7 @@
+{
+  "name": "google-drive-auth",
+  "version": "1.0.0",
+  "description": "Contul Google pentru backup-ul în Google Drive (doar Android)",
+  "main": "src/index.ts",
+  "private": true
+}

@@ -27,7 +27,7 @@ export function SecuritateSection({
         iconBg={iconColors.pink.bg}
         iconColor={iconColors.pink.fg}
         label="Blocare aplicație"
-        sub={`${BIOMETRIC_NAME} sau PIN`}
+        sub={`PIN sau ${BIOMETRIC_NAME}`}
         switchValue={appLockEnabled}
         onSwitchChange={onToggle}
         scheme={scheme}

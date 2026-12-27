@@ -91,6 +91,14 @@
     },
     "plugins": [
       "expo-router",
+      "./scripts/with-android-signing.js",
+      [
+        "./scripts/with-android-theme.js",
+        {
+          "accent": "#647A36",
+          "accentNight": "#9EB567"
+        }
+      ],
       "expo-screen-orientation",
       [
         "expo-splash-screen",

@@ -94,6 +94,8 @@ Aveți dreptul la:
 • Opoziție – dezinstalați aplicația
 
 7. BACKUP ÎN CLOUD
+Dacă porniți backup-ul automat, copiile se salvează în contul dumneavoastră: iCloud pe iPhone, Google Drive pe Android. Nu trec printr-un server al nostru. Pe Android conectați un cont Google; aplicația cere acces doar la fișierele pe care le creează ea („drive.file"), nu vede restul Drive-ului, iar datele obținute prin acest acces nu sunt folosite în alt scop și nu sunt transmise nimănui. Accesul se retrage din aplicație („Deconectează") sau din contul Google.
+
 Dacă utilizați funcția de export backup, fișierul ZIP ajunge în aplicația Files / iCloud Drive / Google Drive conform alegerii dumneavoastră. Politica de confidențialitate a acestor servicii le aparține.
 
 Dacă trimiteți o entitate ca fișier, acesta pleacă prin aplicația aleasă de dumneavoastră (WhatsApp, e-mail etc.), direct către destinatar; nu trece printr-un server al nostru. Fișierul poate fi protejat cu un cod. Documentele medicale, notele private și cardurile nu sunt incluse.

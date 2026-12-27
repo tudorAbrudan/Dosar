@@ -8,6 +8,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import Colors from '@/constants/Colors';
+import { CLOUD_NAME, FEATURES } from '@/constants/platformFeatures';
 import { primary, statusColors } from '@/theme/colors';
 import { formatBytes } from '@/services/cloud/format';
 import type { CloudStatus } from '@/types';
@@ -19,7 +20,7 @@ const STATUS_LABELS: Record<CloudStatus, string> = {
   restoring: 'Se restaurează...',
   error: 'Eroare',
   paused: 'Dezactivat',
-  unavailable: 'iCloud indisponibil',
+  unavailable: FEATURES.googleDrive ? 'Contul Google nu e conectat' : 'iCloud indisponibil',
   needsPassword: 'Parolă necesară',
   noBackup: 'Niciun backup încă',
 };
@@ -86,7 +87,12 @@ export function CloudStatusCard({ cloud, scheme, onUnlock }: CloudStatusCardProp
       {/* „iCloud indisponibil" singur nu spune nimic: cauza reală e aproape
           mereu iCloud Drive oprit din iOS, iar backup-ul tace la nesfârșit.
           Pașii sunt exacți fiindcă iOS îi ascunde sub „Vezi tot". */}
-      {cloud.status === 'unavailable' ? (
+      {cloud.status === 'unavailable' && FEATURES.googleDrive ? (
+        <Text style={[styles.hintText, { color: C.textSecondary }]}>
+          Până conectezi contul, nu se salvează nimic în Google Drive.
+        </Text>
+      ) : null}
+      {cloud.status === 'unavailable' && !FEATURES.googleDrive ? (
         <Text style={[styles.hintText, { color: C.textSecondary }]}>
           iOS nu ne dă acces la iCloud, deci nu se salvează nimic. Verifică pe telefon:{' '}
           <Text style={{ fontWeight: '600' }}>
@@ -103,7 +109,7 @@ export function CloudStatusCard({ cloud, scheme, onUnlock }: CloudStatusCardProp
         <>
           <Text style={[styles.hintText, { color: C.textSecondary }]}>
             Backup-ul e criptat, iar parola se cere din nou după fiecare repornire a aplicației.
-            Până o introduci, nu se salvează nimic în iCloud.
+            Până o introduci, nu se salvează nimic în {CLOUD_NAME}.
           </Text>
           <Pressable
             onPress={onUnlock}

@@ -17,14 +17,20 @@ export const FEATURES = {
    */
   icloudSharing: ios,
   /**
-   * Backup automat în cloudul utilizatorului. iOS: iCloud Drive.
-   * Pe Android: backup ZIP manual, până la conectarea Google Drive (planul Android, faza 3).
+   * Backup-ul automat merge în Google Drive, cu un cont conectat din aplicație. Doar Android.
+   * Pe iOS: iCloud Drive, cu contul telefonului (`services/cloudStorage.ts` alege).
    */
-  cloudBackup: ios,
+  googleDrive: Platform.OS === 'android',
 } as const;
+
+/** Unde ajunge backup-ul automat, pentru texte: „în iCloud”, „Google Drive-ul tău”. */
+export const CLOUD_NAME = ios ? 'iCloud' : 'Google Drive';
+
+/** Contul de care depinde backup-ul, pentru texte: „cu același Apple ID”. */
+export const CLOUD_ACCOUNT = ios ? 'Apple ID' : 'cont Google';
 
 /** Magazinul din care s-a instalat aplicația, pentru texte. */
 export const STORE_NAME = ios ? 'App Store' : 'Google Play';
 
 /** Cum numește telefonul deblocarea biometrică, pentru texte. */
-export const BIOMETRIC_NAME = ios ? 'Face ID / Touch ID' : 'amprenta sau fața';
+export const BIOMETRIC_NAME = ios ? 'Face ID / Touch ID' : 'amprentă / față';

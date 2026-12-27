@@ -4,14 +4,15 @@
  * Extras din `cloudSync.ts` pentru ca UI-ul (banner-uri în Setări Cloud) să
  * poată face `instanceof` și `detectQuotaError` să fie testabilă independent.
  */
+import { CLOUD_NAME } from '@/constants/platformFeatures';
 
 /**
- * Aruncată când iCloud Drive refuză scrierea fiindcă quota contului e plină.
+ * Aruncată când iCloud / Google Drive refuză scrierea fiindcă quota contului e plină.
  * UI-ul afișează banner specific cu CTA către Setări iCloud.
  */
 export class CloudQuotaError extends Error {
   constructor(
-    message = 'iCloud-ul tău nu mai are spațiu liber. Eliberează spațiu sau extinde planul iCloud și încearcă din nou.'
+    message = `${CLOUD_NAME}-ul tău nu mai are spațiu liber. Eliberează spațiu sau extinde planul și încearcă din nou.`
   ) {
     super(message);
     this.name = 'CloudQuotaError';
@@ -26,6 +27,8 @@ export class CloudQuotaError extends Error {
  */
 export function detectQuotaError(e: unknown): boolean {
   if (!e) return false;
+  // Google Drive spune explicit când spațiul e plin (`services/googleDrive/client.ts`).
+  if (e instanceof CloudQuotaError) return true;
   const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
   if (!msg) return false;
   if (msg.includes('quota')) return true;

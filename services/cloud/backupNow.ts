@@ -3,6 +3,7 @@
  * rezultat explicit. Înainte, ecranul citea starea hook-ului din render-ul de
  * dinainte de apăsare și afișa „Backup finalizat." și când backup-ul eșua.
  */
+import { FEATURES } from '@/constants/platformFeatures';
 import * as cloudStorage from '../cloudStorage';
 import {
   isCloudBackupFromOtherDevice,
@@ -60,7 +61,9 @@ export async function runBackupNow(
   };
   try {
     if (!(await cloudStorage.isAvailable())) {
-      result.error = 'iCloud nu este disponibil. Verifică dacă iCloud Drive e pornit.';
+      result.error = FEATURES.googleDrive
+        ? 'Contul Google nu mai e conectat. Reconectează-l și încearcă din nou.'
+        : 'iCloud nu este disponibil. Verifică dacă iCloud Drive e pornit.';
       return result;
     }
     if ((await getCloudEncryptionEnabled()) && !isSessionUnlocked()) {

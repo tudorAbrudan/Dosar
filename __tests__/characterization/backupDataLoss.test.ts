@@ -35,7 +35,13 @@ let observations: typeof import('@/services/medicalObservations');
 let backup: typeof import('@/services/backup');
 let describeRestore: typeof import('@/services/cloud/restoreMessage').describeIncompleteRestore;
 let picker: { getDocumentAsync: jest.Mock };
-let cloud: { __files: Map<string, string>; readFile: jest.Mock; writeFile: jest.Mock };
+let cloud: {
+  __files: Map<string, string>;
+  readFile: jest.Mock;
+  writeFile: jest.Mock;
+  exists: jest.Mock;
+  rootFolderId: jest.Mock;
+};
 
 beforeAll(() => {
   jest.resetModules();
@@ -408,5 +414,51 @@ describe('import ZIP peste datele de pe telefon', () => {
     await backup.importBackup();
     expect(read('documents/a.jpg')).toBe('rotită după backup');
     expect(read('documents/c.jpg')).toBe('lipsea');
+  });
+});
+
+describe('Google Drive: alt cont sau folder șters', () => {
+  afterEach(() => cloud.rootFolderId.mockResolvedValue(null));
+
+  it('fișierele deja „urcate” pleacă din nou în folderul nou', async () => {
+    cloud.rootFolderId.mockResolvedValue('folder-1');
+    await twoDocuments();
+    await sync();
+    const files = () => [...cloud.__files.keys()].filter(k => k.endsWith('.jpg'));
+    const uploaded = files();
+    expect(uploaded).toHaveLength(2);
+
+    // Același folder: nimic de refăcut.
+    cloud.writeFile.mockClear();
+    await sync();
+    expect(cloud.writeFile).not.toHaveBeenCalled();
+
+    // Contul s-a schimbat: Drive-ul nou e gol.
+    cloud.__files.clear();
+    cloud.rootFolderId.mockResolvedValue('folder-2');
+    await sync();
+    expect(files().sort()).toEqual(uploaded.sort());
+    expect(cloud.__files.has(MANIFEST)).toBe(true);
+  });
+});
+
+describe('internet căzut în timpul restaurării', () => {
+  it('fișierele neverificate sunt „nedescărcate”, nu „lipsă din backup”', async () => {
+    await twoDocuments();
+    await sync();
+    newPhone('B');
+    const exists = cloud.exists.getMockImplementation()!;
+    cloud.exists.mockImplementation(async (p: string) => {
+      if (p.endsWith('.jpg')) throw new Error('offline');
+      return exists(p);
+    });
+    const result = await cloudSync.restoreFromCloud();
+    cloud.exists.mockImplementation(exists);
+    expect(result.failedFiles).toBe(2);
+    expect(result.missingFiles).toBe(0);
+    // Backup-ul întreg e păstrat ca o copie, înainte ca starea redusă să-l înlocuiască.
+    expect(
+      cloudFile('.json') && [...cloud.__files.keys()].some(k => k.includes('pre-shrink_'))
+    ).toBe(true);
   });
 });

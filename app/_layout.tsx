@@ -2,6 +2,7 @@ import { ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -222,6 +223,9 @@ function RootLayoutNav() {
   return (
     <ThemePreferenceContext.Provider value={{ preference: themePreference, setPreference }}>
       <ThemeProvider value={effectiveScheme === 'dark' ? AppDarkTheme : AppLightTheme}>
+        {/* După tema aleasă în aplicație, nu a telefonului; pe Android, fără ea, ora și
+            bateria erau albe pe fundal alb. */}
+        <StatusBar style={effectiveScheme === 'dark' ? 'light' : 'dark'} />
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen

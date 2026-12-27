@@ -2,9 +2,9 @@
 
 Aplicație iOS și Android (React Native + Expo, TypeScript) pentru documente personale: acte, vehicule (talon, RCA, ITP, vignetă), proprietăți, carduri (fără CVV), animale, firme, dosar medical, facturi.
 
-- **iOS + Android, mereu la același nivel.** Un cod, o versiune, un număr de build. Diferențele permise: `constants/platformFeatures.ts` (iCloud). Modul nativ nou = Swift **și** Kotlin, cu aceleași funcții. Meniu cu >3 opțiuni → `showActionMenu`; galerie/fișiere/share → `services/pickers.ts`. Verificat de `platform-parity-audit`.
+- **iOS + Android, mereu la același nivel.** Un cod, o versiune, un număr de build. Diferențele permise: `constants/platformFeatures.ts` (iCloud / Google Drive). Modul nativ nou = Swift **și** Kotlin, cu aceleași funcții. Meniu cu >3 opțiuni → `showActionMenu`; galerie/fișiere/share → `services/pickers.ts`. Verificat de `platform-parity-audit`.
 - **Local-first:** SQLite (`expo-sqlite`) + fișiere pe device = sursa de adevăr. Fără cont/login propriu.
-- **Backup:** ZIP manual + iCloud Drive (`services/cloudSync.ts`). **Partajare:** live prin CloudKit între iPhone-uri (modul Swift `modules/expo-cloudkit-share`); pachet ZIP, opțional cu cod, între orice telefoane (`services/entityPackage*.ts`).
+- **Backup:** ZIP manual + automat în iCloud Drive (iOS) sau Google Drive (Android, `services/googleDrive/`), același `services/cloudSync.ts`. **Partajare:** live prin CloudKit între iPhone-uri (modul Swift `modules/expo-cloudkit-share`); pachet ZIP, opțional cu cod, între orice telefoane (`services/entityPackage*.ts`).
 - **AI:** model local GGUF (`llama.rn`, text-only) sau cloud prin `ai-proxy/` (singura componentă server; cheia Mistral stă acolo, nu în bundle).
 - **Repo PUBLIC** (`tudorAbrudan/Dosar`; `docs/` = site GitHub Pages). Plan și note interne stau intenționat în afara repo-ului: `../PLAN.md`, `../docs/` (DESIGN_SYSTEM, INTREBARI_SI_IDEE, specs/plans vechi).
 - **Pornește Claude din `app/`** (rădăcina git) — aici e config-ul versionat.

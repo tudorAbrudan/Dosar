@@ -4,10 +4,13 @@ import {
   LayoutAnimation,
   Platform,
   StyleProp,
+  StyleSheet,
   View,
   ViewStyle,
   type KeyboardEvent,
 } from 'react-native';
+
+import { measureTop } from '@/components/ui/measureTop';
 
 type Props = {
   style?: StyleProp<ViewStyle>;
@@ -34,8 +37,8 @@ export function KeyboardSafeView({ style, children }: Props) {
     const onFrame = (e: KeyboardEvent) => {
       const { screenY, height } = e.endCoordinates;
       const { duration } = e;
-      outerRef.current?.measureInWindow((_x, y, _w, h) => {
-        const overlap = height > 0 ? Math.max(0, y + h - screenY) : 0;
+      measureTop(outerRef.current, (top, h) => {
+        const overlap = height > 0 ? Math.max(0, top + h - screenY) : 0;
         if (duration > 0) {
           LayoutAnimation.configureNext(LayoutAnimation.create(duration, 'keyboard'));
         }
@@ -55,9 +58,16 @@ export function KeyboardSafeView({ style, children }: Props) {
     return () => subs.forEach(s => s.remove());
   }, []);
 
+  // Fundalul stă pe tot ecranul, inclusiv sub tastatură; restul stilului (centrare, padding)
+  // e al conținutului. Pus pe containerul din afară, un dialog centrat ajungea lipit sus.
+  const { backgroundColor, ...contentStyle } = StyleSheet.flatten(style) ?? {};
   return (
-    <View ref={outerRef} style={[{ flex: 1 }, style]} collapsable={false}>
-      <View style={{ flex: 1, paddingBottom: inset }}>{children}</View>
+    <View
+      ref={outerRef}
+      style={{ flex: 1, backgroundColor, paddingBottom: inset }}
+      collapsable={false}
+    >
+      <View style={[{ flex: 1 }, contentStyle]}>{children}</View>
     </View>
   );
 }

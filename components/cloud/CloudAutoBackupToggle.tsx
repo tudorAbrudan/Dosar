@@ -6,6 +6,7 @@
 import { Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
 import Colors from '@/constants/Colors';
+import { CLOUD_NAME, FEATURES } from '@/constants/platformFeatures';
 import { primary, onPrimary } from '@/theme/colors';
 import { radius } from '@/theme/layout';
 
@@ -29,7 +30,7 @@ export function CloudAutoBackupToggle({
     <View style={[styles.card, { backgroundColor: C.card, shadowColor: C.cardShadow }]}>
       <View style={styles.row}>
         <View style={styles.text}>
-          <Text style={[styles.label, { color: C.text }]}>Backup automat iCloud</Text>
+          <Text style={[styles.label, { color: C.text }]}>Backup automat {CLOUD_NAME}</Text>
           <Text style={[styles.sub, { color: C.textSecondary }]}>
             Sincronizează automat manifestul și fișierele când app-ul intră în fundal.
           </Text>
@@ -42,10 +43,9 @@ export function CloudAutoBackupToggle({
           thumbColor={onPrimary}
         />
       </View>
-      {!available ? (
+      {!available && !FEATURES.googleDrive ? (
         <Text style={[styles.hint, { color: C.textSecondary }]}>
-          iCloud Drive nu este disponibil pe acest dispozitiv. Activează-l din Setările
-          telefonului.
+          iCloud Drive nu este disponibil pe acest dispozitiv. Activează-l din Setările telefonului.
         </Text>
       ) : null}
     </View>

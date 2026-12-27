@@ -17,6 +17,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { measureTop } from '@/components/ui/measureTop';
+
 /**
  * Componentă de listă reorderabilă prin drag & drop.
  *
@@ -188,8 +190,8 @@ function DraggableEntityListInner<T>(props: DraggableEntityListProps<T>) {
         dragStartPageYRef.current = evt.nativeEvent.pageY;
         // Măsoară y-ul listei pe ecran — evităm să facem asta la mount (poate fi inexact
         // înainte ca layout-ul să se stabilizeze).
-        containerRef.current?.measureInWindow((_x: number, y: number) => {
-          listPageYRef.current = y;
+        measureTop(containerRef.current, top => {
+          listPageYRef.current = top;
         });
       },
       onPanResponderMove: (_evt, gesture) => {

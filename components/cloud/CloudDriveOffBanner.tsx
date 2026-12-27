@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { CLOUD_NAME, FEATURES } from '@/constants/platformFeatures';
 import { dark, light, statusColors } from '@/theme/colors';
 
 interface Props {
@@ -33,11 +34,12 @@ export function CloudDriveOffBanner({ onPress }: Props) {
       <Ionicons name="cloud-offline-outline" size={22} color={statusColors.warning} />
       <View style={styles.body}>
         <Text style={[styles.title, { color: palette.text }]}>
-          Backup-ul iCloud nu funcționează
+          Backup-ul din {CLOUD_NAME} nu funcționează
         </Text>
         <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
-          iCloud Drive e oprit pe acest telefon, deci nimic nu se salvează. Atinge pentru pașii de
-          reparare.
+          {FEATURES.googleDrive
+            ? 'Contul Google nu mai e conectat, deci nimic nu se salvează. Atinge ca să-l reconectezi.'
+            : 'iCloud Drive e oprit pe acest telefon, deci nimic nu se salvează. Atinge pentru pașii de reparare.'}
         </Text>
       </View>
       <Ionicons name="chevron-forward" size={16} color={palette.textSecondary} />

@@ -74,12 +74,16 @@ export function useAppLock() {
 
   useEffect(() => {
     if (!lockEnabled) return;
-    LocalAuthentication.hasHardwareAsync().then(has => {
-      if (has)
-        LocalAuthentication.supportedAuthenticationTypesAsync().then(() =>
-          setBiometricAvailable(true)
-        );
-    });
+    // Nu doar senzorul: fără amprentă, față sau cod setate pe telefon, promptul eșuează
+    // imediat, iar ecranul de blocare arăta „Autentificare eșuată” la fiecare deschidere.
+    Promise.all([
+      LocalAuthentication.hasHardwareAsync(),
+      LocalAuthentication.getEnrolledLevelAsync(),
+    ])
+      .then(([hasHardware, level]) =>
+        setBiometricAvailable(hasHardware && level !== LocalAuthentication.SecurityLevel.NONE)
+      )
+      .catch(() => undefined);
   }, [lockEnabled]);
 
   useEffect(() => {

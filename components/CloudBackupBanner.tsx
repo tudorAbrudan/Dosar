@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from '@/components/useColorScheme';
+import { CLOUD_NAME } from '@/constants/platformFeatures';
 import { light, dark, primary, onPrimary } from '@/theme/colors';
 import type { CloudManifestMeta } from '@/types';
 
@@ -30,7 +31,7 @@ export function CloudBackupBanner({ meta, onRestore, onDismiss }: Props) {
     <View style={[styles.wrap, { backgroundColor: palette.surface, borderColor: palette.border }]}>
       <Ionicons name="cloud-download-outline" size={22} color={primary} />
       <View style={styles.body}>
-        <Text style={[styles.title, { color: palette.text }]}>Backup mai nou pe iCloud</Text>
+        <Text style={[styles.title, { color: palette.text }]}>Backup mai nou în {CLOUD_NAME}</Text>
         <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
           {meta.documentCount} documente • {formatRelativeTime(meta.uploadedAt)}
         </Text>

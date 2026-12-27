@@ -10,11 +10,11 @@
  *
  *   MODULE    modul nativ doar pe o platformă, sau cu funcții diferite în Swift și Kotlin
  *   ALERT     `Alert.alert` cu peste 3 butoane ori număr variabil: Android le aruncă
- *   MODAL     `<Modal>` fără `onRequestClose` (tasta Înapoi) sau cu `onDismiss` (doar iOS)
+ *   MODAL     `<Modal>` fără `onRequestClose` (tasta Înapoi) sau cu `onDismiss` (doar iOS) fără `useModalDismissed`
  *   PICKER    selector / share de sistem în afara `services/pickers.ts` (declanșează blocarea)
  *   IOS-API   API care există doar pe iOS, într-un fișier fără ramură pentru Android
  *   BRANCH    ramură `Platform.OS === 'ios'` fără o explicație despre Android lângă ea
- *   TEXT      „App Store", „Face ID", „iPhone" scrise direct în interfață
+ *   TEXT      „App Store", „Face ID", „iPhone", „iCloud" scrise direct în interfață
  *
  * Rulare: node scripts/platform-parity-audit.js [--strict] [--json]
  */
@@ -28,19 +28,21 @@ const APP = path.resolve(__dirname, '..');
 const FEATURES_FILE = 'constants/platformFeatures.ts';
 
 /** Module care nu pot exista pe cealaltă platformă → comutatorul din FEATURES care o spune. */
-const SINGLE_PLATFORM_MODULES = { 'expo-cloudkit-share': 'icloudSharing' };
+const SINGLE_PLATFORM_MODULES = {
+  'expo-cloudkit-share': 'icloudSharing',
+  'google-drive-auth': 'googleDrive',
+};
 
-/** Ecrane iCloud: se deschid doar cu FEATURES.cloudBackup / icloudSharing. */
-const ICLOUD_ONLY = [
-  /^app\/cloud-backup\.tsx$/,
-  /^components\/cloud\//,
-  /^components\/Cloud/,
-  /^components\/onboarding\/CloudBackupStep\.tsx$/,
-  /^components\/sharing\//,
-];
+/** Ecrane care se deschid doar cu FEATURES.icloudSharing. */
+const ICLOUD_ONLY = [/^components\/sharing\//];
 
 /** Texte legale: descriu ambele platforme în același document. */
-const TEXT_EXEMPT = [...ICLOUD_ONLY, /legalTexts\.ts$/, /^app\/partajare\.tsx$/];
+const TEXT_EXEMPT = [
+  ...ICLOUD_ONLY,
+  /legalTexts\.ts$/,
+  /^app\/partajare\.tsx$/,
+  /^components\/settings\/SharingBetaSection\.tsx$/,
+];
 
 const IOS_ONLY_API = /\bAlert\.prompt\b|\bActionSheetIOS\b|\bmaximumZoomScale\b|['"`]itms-apps:|['"`]App-Prefs:/;
 const PICKER_CALL =
@@ -119,6 +121,8 @@ function auditSource(file, source) {
   const lineOf = n => sf.getLineAndCharacterOfPosition(n.getStart()).line + 1;
   const add = (rule, line, msg) => out.push({ rule, file, line, msg });
   const icloudOnly = ICLOUD_ONLY.some(re => re.test(file));
+  // „iCloud” e în regulă doar lângă varianta pentru Google Drive din același fișier.
+  const namesDrive = /FEATURES\.googleDrive|CLOUD_NAME/.test(source);
   const handlesAndroid = /FEATURES\.|Platform\.OS === 'android'/.test(source);
 
   (function visit(n) {
@@ -139,14 +143,15 @@ function auditSource(file, source) {
       if (!attrs.includes('onRequestClose')) {
         add('MODAL', lineOf(n), 'fără onRequestClose: tasta Înapoi nu face nimic pe Android');
       }
-      if (attrs.includes('onDismiss') && !icloudOnly) {
-        add('MODAL', lineOf(n), 'onDismiss nu se apelează pe Android');
+      if (attrs.includes('onDismiss') && !icloudOnly && !/useModalDismissed\(/.test(source)) {
+        add('MODAL', lineOf(n), 'onDismiss nu se apelează pe Android → useModalDismissed()');
       }
     }
     if (ts.isJsxText(n) || ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
       const uiFile = /^(app|components)\//.test(file) && !TEXT_EXEMPT.some(re => re.test(file));
       // Un literal care numește și Android descrie intenționat ambele platforme.
-      if (uiFile && IOS_WORDING.test(n.text) && !/Android/.test(n.text)) {
+      const iosWord = IOS_WORDING.test(n.text) || (/iCloud/.test(n.text) && !namesDrive);
+      if (uiFile && iosWord && !/Android/.test(n.text)) {
         const compared = ts.isBinaryExpression(n.parent) || ts.isImportDeclaration(n.parent);
         if (!compared) add('TEXT', lineOf(n), `„${n.text.trim().slice(0, 60)}" → ${FEATURES_FILE}`);
       }
