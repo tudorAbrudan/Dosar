@@ -31,6 +31,7 @@ Origini și detalii: header-ul fiecărui script. Regresie nouă → audit nou (v
 | `share-scope-audit.js` | strict | — | Păzește gate-ul de permisiune la push-back-ul participantului (CloudKit sharing, Faza 2). |
 | `silent-ai-catch-audit.js` | strict | strict | Audit script — flag-uiește pattern-ul `catch (e) { console.warn(...) }` în jurul apelurilor AI (sendAiRequest, sendAiRequestWithImage, callMistral etc.) fără surfacing vizibil (Alert/Toast/inline UI). |
 | `reading-merge-audit.js` | strict | strict | Audit script — valorile citite (OCR / AI) puse în formular peste sau sub cele existente, fără să se vadă diferența. |
+| `own-crypto-audit.js` | strict | strict | Codul nostru criptează doar cu ce oferă telefonul, fără biblioteci de criptare din npm. |
 | `ai-vision-payload-audit.js` | strict | strict | Audit script — flag-uiește imagini citite BRUT de pe disc și trimise la AI vision, în loc să treacă prin `loadPageBase64ForAi` / `compressImageToBase64ForAi`. |
 | `classifier-divergence-audit.js` | strict | strict | Audit script — verifică că regex-ul rapid `detectDocumentType` din `services/ocr.ts` și prompt-ul AI clasificator din `services/aiClassifier.ts` / `services/aiTypeRegistry.ts` returnează același tip pentru fixture-uri… |
 | `calendar-event-consistency-audit.js` | strict | strict | Audit — verifică că toate apelurile `createEventAsync` / `updateEventAsync` din `services/calendar.ts` includ câmpurile obligatorii pentru consistență (regulă din `docs/AI_FEATURE_CHECKLIST.md` §5): |

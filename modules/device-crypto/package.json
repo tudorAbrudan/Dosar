@@ -1,0 +1,7 @@
+{
+  "name": "device-crypto",
+  "version": "1.0.0",
+  "description": "AES-256-GCM and PBKDF2 from the operating system (CryptoKit / CommonCrypto on iOS, javax.crypto on Android)",
+  "main": "src/index",
+  "types": "src/index"
+}

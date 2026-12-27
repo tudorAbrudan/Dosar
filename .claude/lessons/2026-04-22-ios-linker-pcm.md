@@ -36,6 +36,15 @@ cd /Users/ax/work/documents/app && npm run ios
 - Clean Build Folder atinge doar `Products` și `Intermediates`, nu `ModuleCache.noindex` unde stau `.pcm`.
 - `ios/Pods/` rămâne intact și referințele sale pot fi stale față de React prebuilts.
 
+## Întâi verifică: React Native în varianta greșită (2026-12-27)
+`Sealable` / `DebugStringConvertible` nedefinite la un build **Debug**, după o arhivă Release și un
+`pod install`: în `ios/Pods/React-Core-prebuilt` a rămas varianta Release (binarul de simulator are
+~24 MB, cel Debug ~123 MB), iar pasul de build o crede deja Debug și nu o schimbă. Nu e nevoie de curățenie:
+
+```bash
+printf Release > ios/Pods/React-Core-prebuilt/.last_build_configuration   # apoi rebuild
+```
+
 ## Variante mai puțin agresive (încearcă în ordine)
 1. Doar `rm -rf ~/Library/Developer/Xcode/DerivedData/Dosar-*` + Clean Build Folder în Xcode.
 2. Dacă nu merge: adaugă `rm -rf ios/Pods && cd ios && pod install`.

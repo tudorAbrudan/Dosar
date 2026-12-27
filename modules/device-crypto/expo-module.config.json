@@ -1,0 +1,10 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["DeviceCryptoModule"],
+    "podspecPath": "DeviceCrypto.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.devicecrypto.DeviceCryptoModule"]
+  }
+}

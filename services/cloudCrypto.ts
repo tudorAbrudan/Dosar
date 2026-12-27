@@ -1,7 +1,8 @@
 /**
  * Criptare opțională end-to-end pentru backup-ul iCloud.
  *
- * - **Algoritm:** AES-256-GCM (autentificare via tag inclus în cipher).
+ * - **Algoritm:** AES-256-GCM (autentificare via tag inclus în cipher), făcut de sistemul telefonului
+ *   (`modules/device-crypto`).
  * - **Derivare cheie:** PBKDF2-HMAC-SHA256, 100.000 iterații, salt 16B random.
  * - **Verificare parolă:** un ciphertext fix (`VERIFY_PAYLOAD`) salvat în SecureStore;
  *   parola corectă re-decriptează acel payload, parola greșită aruncă.
@@ -20,14 +21,11 @@
 
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { gcm } from '@noble/ciphers/aes.js';
-import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
-import { sha256 } from '@noble/hashes/sha2.js';
+import { deriveKey as deriveKeyOnDevice, open, seal } from '@/modules/device-crypto/src';
 import { bytesToUtf8, utf8ToBytes } from './utf8';
 import type { CloudEncryptionParams } from '@/types';
 
 const PBKDF2_ITERATIONS = 100_000;
-const KEY_LEN = 32; // AES-256
 const SALT_LEN = 16;
 const IV_LEN = 12; // GCM standard
 
@@ -75,10 +73,6 @@ export function isSessionUnlocked(): boolean {
  */
 export function generateSalt(): Uint8Array {
   return Crypto.getRandomBytes(SALT_LEN);
-}
-
-function generateIV(): Uint8Array {
-  return Crypto.getRandomBytes(IV_LEN);
 }
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -141,28 +135,18 @@ export function base64ToBytes(b64: string): Uint8Array {
  * Derivă o cheie AES-256 din parolă + salt cu PBKDF2-HMAC-SHA256. `iterations` se schimbă doar
  * pentru coduri generate, care nu pot fi ghicite; o parolă aleasă de om le vrea pe toate.
  * Operația e CPU-intensivă (>100ms pe device); apelează doar la setup/unlock.
- *
- * @throws când `@noble/hashes` aruncă (ar fi un bug, nu o eroare așteptată).
  */
 export async function deriveKey(
   password: string,
   salt: Uint8Array,
   iterations: number = PBKDF2_ITERATIONS
 ): Promise<Uint8Array> {
-  return await pbkdf2Async(sha256, utf8ToBytes(password), salt, {
-    c: iterations,
-    dkLen: KEY_LEN,
-  });
+  return deriveKeyOnDevice(utf8ToBytes(password), salt, iterations);
 }
 
 /** Encriptează octeți: rezultatul e `iv || cipher_with_tag`. */
 export function encryptBytes(plain: Uint8Array, key: Uint8Array): Uint8Array {
-  const iv = generateIV();
-  const cipher = gcm(key, iv).encrypt(plain);
-  const out = new Uint8Array(iv.length + cipher.length);
-  out.set(iv, 0);
-  out.set(cipher, iv.length);
-  return out;
+  return seal(plain, key);
 }
 
 /**
@@ -174,14 +158,14 @@ export function decryptBytes(data: Uint8Array, key: Uint8Array): Uint8Array {
   if (data.length <= IV_LEN) {
     throw new Error('Date criptate invalide');
   }
-  return gcm(key, data.subarray(0, IV_LEN)).decrypt(data.subarray(IV_LEN));
+  return open(data, key);
 }
 
 /**
  * Encriptează un string UTF-8 cu cheia dată. Ciphertext-ul include IV-ul
  * (layout `iv || cipher_with_tag`) și e returnat ca base64.
  *
- * @throws dacă `@noble/ciphers` eșuează (key length greșit etc.).
+ * @throws dacă criptarea eșuează (key length greșit etc.).
  */
 export async function encryptString(plaintext: string, key: Uint8Array): Promise<string> {
   return bytesToBase64(encryptBytes(utf8ToBytes(plaintext), key));
@@ -189,7 +173,7 @@ export async function encryptString(plaintext: string, key: Uint8Array): Promise
 
 /**
  * Decriptează un blob produs de `encryptString`. La tag mismatch (parolă greșită
- * sau date corupte) `@noble/ciphers` aruncă — apelantul ar trebui să prindă și să
+ * sau date corupte) aruncă — apelantul ar trebui să prindă și să
  * convertească la `PasswordRequiredError` dacă contextul indică unlock.
  *
  * @throws când IV-ul lipsește, ciphertext-ul e prea scurt sau tag-ul GCM nu se verifică.
@@ -280,6 +264,8 @@ export async function unlockWithParams(
   params: CloudEncryptionParams,
   iterations?: number
 ): Promise<Uint8Array> {
+  // Telefonul refuză să deriveze o cheie dintr-o parolă goală, cu un mesaj tehnic.
+  if (!password) throw new Error('Parolă incorectă');
   const key = await deriveKey(password, base64ToBytes(params.salt), iterations);
   let plain: string;
   try {
