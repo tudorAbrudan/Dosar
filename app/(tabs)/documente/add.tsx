@@ -10,7 +10,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { showAiErrorAlert } from '@/services/aiErrorAlert';
-import { extractTextFromPdf, isPdfFile } from '@/services/pdfExtractor';
+import { isPdfFile, readPdfText } from '@/services/pdfExtractor';
 import { loadPageBase64ForAi } from '@/services/pdfOcr';
 import { Text, View, ThemedTextInput } from '@/components/Themed';
 import { FormPageScreen } from '@/components/ui/FormPageScreen';
@@ -92,7 +92,15 @@ import {
   ensureAutoAiAllowed,
   filterMedicalCandidatesForAi,
 } from '@/services/aiGuard';
-import { extractFieldsWithLlm } from '@/services/ocrLlmExtractor';
+import { certainDocumentType } from '@/services/ocr/certainType';
+import { readPageWithAi } from '@/services/documentAiReading';
+import {
+  EXPIRY_DATE_KEY,
+  ISSUE_DATE_KEY,
+  applyReading,
+  takeRead,
+  type FormValues,
+} from '@/services/fieldReview';
 import { classifyDocument, MIN_OCR_CHARS_FOR_TEXT_CLASSIFY } from '@/services/aiClassifier';
 import type { ClassifyCandidate } from '@/services/aiClassifier';
 import { ClassifyConfirmSheet } from '@/components/ClassifyConfirmSheet';
@@ -202,6 +210,10 @@ export default function AddDocumentScreen() {
   const userManuallySetTypeRef = useRef<boolean>(
     Boolean(params.type) || params.restrict_to === 'medical'
   );
+  /** Ales din lista de tipuri: nicio citire nu-l mai schimbă. */
+  const typePickedRef = useRef(false);
+  const typeRef = useRef(type);
+  typeRef.current = type;
   const [classifySheetVisible, setClassifySheetVisible] = useState(false);
   const [classifySheetTop3, setClassifySheetTop3] = useState<ClassifyCandidate[]>([]);
   const classifyResolverRef = useRef<((type: DocumentType | null) => void) | null>(null);
@@ -209,11 +221,13 @@ export default function AddDocumentScreen() {
   const [metadata, setMetadata] = useState<Record<string, string>>({});
   const [issueDate, setIssueDate] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
-  const expiryDateRef = useRef('');
+  // Formularul la zi, pentru citirile care se termină după ce omul a mai scris ceva.
+  const formRef = useRef<FormValues>({ metadata: {}, issueDate: '', expiryDate: '' });
+  /** Completate de om: nicio citire nu le schimbă. */
+  const typedRef = useRef(new Set<string>());
   // Data ITP pe care userul a ales-o/confirmat-o pe talon. Orice dată pusă
   // automat (OCR/AI) diferă de ea → banner „de verificat" + flag la salvare.
   const [confirmedItpDate, setConfirmedItpDate] = useState('');
-  const issueDateRef = useRef('');
   const [note, setNote] = useState('');
   const [privateNotes, setPrivateNotes] = useState('');
   const [autoDelete, setAutoDelete] = useState<string | null>(null);
@@ -332,18 +346,18 @@ export default function AddDocumentScreen() {
   // Pre-completează data expirării ITP din talonul vehiculului (dacă există)
   useEffect(() => {
     const vid = vehicleId ?? entityLinks.find(l => l.entityType === 'vehicle')?.entityId;
-    if (type !== 'itp' || !vid || expiryDateRef.current) return;
+    if (type !== 'itp' || !vid || formRef.current.expiryDate) return;
     getDocumentsByEntity('vehicle_id', vid)
       .then(docs => {
         const talon = docs.find(d => d.type === 'talon');
         const itpDate = talon?.metadata?.itp_expiry_date;
         // Nu propaga o dată de pe ștampilă pe care userul n-a confirmat-o încă.
-        if (itpDate && !expiryDateRef.current && !talonItpNeedsReview(talon)) {
+        if (itpDate && !formRef.current.expiryDate && !talonItpNeedsReview(talon)) {
           // Convertim ZZ.LL.AAAA → AAAA-LL-ZZ pentru DatePickerField
           const m = itpDate.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
           const isoDate = m ? `${m[3]}-${m[2]}-${m[1]}` : itpDate;
+          formRef.current = { ...formRef.current, expiryDate: isoDate };
           setExpiryDate(isoDate);
-          expiryDateRef.current = isoDate;
         }
       })
       .catch(() => {});
@@ -366,6 +380,8 @@ export default function AddDocumentScreen() {
   // și actualizează state-ul. Folosit la handler-ele picker-ului de tip.
   function setTypeManual(t: DocumentType) {
     userManuallySetTypeRef.current = true;
+    typePickedRef.current = true;
+    typeRef.current = t;
     setType(t);
   }
 
@@ -412,6 +428,51 @@ export default function AddDocumentScreen() {
     setPickerCategory(best.entityType);
   }
 
+  // ── Valorile citite ───────────────────────────────────────────────────────
+
+  function setFormValues(values: FormValues) {
+    formRef.current = values;
+    setMetadata(values.metadata);
+    setIssueDate(values.issueDate);
+    setExpiryDate(values.expiryDate);
+  }
+
+  /**
+   * Pune în formular ce s-a citit. Ce a completat omul rămâne; citirile anterioare se înlocuiesc doar
+   * dacă noua sursă e mai bună decât ele (`replace`), altfel se completează golurile.
+   */
+  function fillForm(
+    readType: DocumentType,
+    read: Parameters<typeof applyReading>[2],
+    { replace }: { replace: boolean }
+  ) {
+    const reading = applyReading(readType, formRef.current, read, typedRef.current);
+    setFormValues(replace ? takeRead(reading) : reading.values);
+  }
+
+  /**
+   * Poate citirea să schimbe tipul? Cel ales din listă, nu. Cel cu care s-a deschis ecranul („Adaugă
+   * ITP"), doar când documentul spune sigur altceva (ex. poza e a talonului).
+   */
+  function mayBecome(detected: DocumentType | null | undefined, text: string): boolean {
+    if (!detected || typePickedRef.current) return false;
+    if (params.restrict_to === 'medical') return contextVisibleDocTypes.includes(detected);
+    return !params.type || certainDocumentType(text) === detected;
+  }
+
+  /** Câmpurile altui tip nu rămân; ce a scris omul, da. */
+  function changeType(detected: DocumentType) {
+    if (detected !== typeRef.current) {
+      const typed = Object.entries(formRef.current.metadata).filter(([k]) =>
+        typedRef.current.has(k)
+      );
+      formRef.current = { ...formRef.current, metadata: Object.fromEntries(typed) };
+    }
+    typeRef.current = detected;
+    setType(detected);
+    setCustomTypeId(null);
+  }
+
   // ── Coduri QR / de bare ───────────────────────────────────────────────────
 
   async function scanCodes(localPath: string) {
@@ -435,11 +496,11 @@ export default function AddDocumentScreen() {
       setType(docType);
       setCustomTypeId(null);
     }
-    setMetadata(prev => ({ ...prev, ...exact.metadata }));
-    if (exact.expiry_date) {
-      setExpiryDate(exact.expiry_date);
-      expiryDateRef.current = exact.expiry_date;
-    }
+    setFormValues({
+      ...formRef.current,
+      metadata: { ...formRef.current.metadata, ...exact.metadata },
+      expiryDate: exact.expiry_date ?? formRef.current.expiryDate,
+    });
     if (docType === 'rca' && codes.policy) void linkPolicyVehicle(codes.policy);
   }
 
@@ -517,43 +578,25 @@ export default function AddDocumentScreen() {
       setLiveOcrText(structuredCombined);
 
       const detectedType = typeFromCodes() ?? detectDocumentType(text);
-      if (
-        detectedType &&
-        detectedType !== 'altul' &&
-        detectedType !== 'custom' &&
-        contextVisibleDocTypes.includes(detectedType)
-      ) {
-        setType(detectedType);
-        setCustomTypeId(null);
-        setMetadata({});
-      }
+      const accepted =
+        !!detectedType &&
+        contextVisibleDocTypes.includes(detectedType) &&
+        // Paginile următoare (condiții, anexe) nu schimbă tipul dat de prima.
+        (ocrTextsRef.current.size === 1 ||
+          typeRef.current === 'altul' ||
+          certainDocumentType(text) === detectedType) &&
+        mayBecome(detectedType, text);
+      if (accepted) changeType(detectedType);
+      const docType = typeRef.current;
 
       const info = extractDocumentInfo(text);
-      const docType = detectedType ?? type;
       const extracted = extractFieldsForType(docType, text, structured);
-
-      // Dacă auto-detecția a schimbat tipul, extrage și câmpurile pentru tipul selectat de user
-      // ca să nu rămână câmpuri predefinite goale (ex: VIN la carte_auto)
-      const finalMeta: Record<string, string> =
-        detectedType && detectedType !== type
-          ? { ...extractFieldsForType(type, text, structured).metadata, ...extracted.metadata }
-          : extracted.metadata;
-
-      if (Object.keys(finalMeta).length > 0) {
-        setMetadata(prev => ({ ...finalMeta, ...prev }));
-      }
-      // Pentru tipuri permanente (certificate stare civilă, diplome, acte
-      // proprietate etc.) NU completăm expiry_date — chiar dacă OCR găsește
-      // o dată în document, e probabil data emiterii, nu o expirare reală.
-      const dates = datesFor(docType, extracted, info);
-      if (dates.expiry_date && (extracted.expiry_date || !expiryDateRef.current)) {
-        setExpiryDate(dates.expiry_date);
-        expiryDateRef.current = dates.expiry_date;
-      }
-      if (dates.issue_date && (extracted.issue_date || !issueDateRef.current)) {
-        setIssueDate(dates.issue_date);
-        issueDateRef.current = dates.issue_date;
-      }
+      // A doua pagină completează prima, nu o rescrie.
+      fillForm(
+        docType,
+        { ...extracted, ...datesFor(docType, extracted, info) },
+        { replace: false }
+      );
       applyCodes(docType);
 
       const summary = isCarPaper(docType) ? '' : formatOcrSummary(text, info);
@@ -562,7 +605,7 @@ export default function AddDocumentScreen() {
       }
 
       // Preset auto-ștergere 5 ani pentru facturi furnizori utilități (OCR local)
-      const localSupplier = finalMeta.supplier ?? '';
+      const localSupplier = extracted.metadata.supplier ?? '';
       if (docType === 'factura' && localSupplier && isKnownUtilitySupplier(localSupplier)) {
         setAutoDelete(prev => (prev === null ? '1825d' : prev));
       }
@@ -646,56 +689,38 @@ export default function AddDocumentScreen() {
       );
 
       // Aplică tipul documentului dacă AI-ul l-a detectat
+      const proposed = result.documentType;
       if (
-        result.documentType &&
-        result.documentType !== 'altul' &&
-        result.documentType !== 'custom'
+        proposed &&
+        proposed !== 'altul' &&
+        proposed !== 'custom' &&
+        mayBecome(proposed, combinedOcrText)
       ) {
-        const detectedType = result.documentType;
-        setType(detectedType);
-        setCustomTypeId(null);
-        setMetadata({});
-        await activateIfNeeded(detectedType, contextVisibleDocTypes);
+        changeType(proposed);
+        await activateIfNeeded(proposed, contextVisibleDocTypes);
       }
+      const effectiveType = typeRef.current;
 
-      // Aplică câmpurile — AI-ul suprascrie câmpurile locale
-      if (Object.keys(result.fields).length > 0) {
-        setMetadata(prev => ({ ...prev, ...result.fields }));
-      }
+      // Câmpurile AI-ului sunt deja corectate cu ce e tipărit pe document (`reconcileWithText`).
+      fillForm(
+        effectiveType,
+        {
+          metadata: result.fields,
+          issue_date: result.issueDate,
+          expiry_date: result.expiryDate,
+        },
+        { replace: true }
+      );
 
       // Aplică nota structurată — AI-ul suprascrie mereu (inclusiv fallback-ul local)
       if (result.structuredNote) {
         setNote(result.structuredNote);
       }
-
-      // Aplică datele — AI-ul are prioritate față de extracția locală
-      const effectiveType = result.documentType ?? type;
-      if (result.expiryDate && !isNoExpiryType(effectiveType)) {
-        setExpiryDate(result.expiryDate);
-        expiryDateRef.current = result.expiryDate;
-      } else if (effectiveType === 'talon' && result.fields.itp_expiry_date && !result.expiryDate) {
-        // Fallback: AI a pus data ITP în fields dar nu în expiryDate — convertim ZZ.LL.AAAA → YYYY-MM-DD
-        const m = result.fields.itp_expiry_date.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
-        if (m) {
-          const isoDate = `${m[3]}-${m[2]}-${m[1]}`;
-          setExpiryDate(isoDate);
-          expiryDateRef.current = isoDate;
-        }
-      }
-      if (result.issueDate) {
-        setIssueDate(result.issueDate);
-        issueDateRef.current = result.issueDate;
-      }
       applyCodes(effectiveType);
 
       // Preset auto-ștergere 5 ani pentru facturi furnizori utilități
-      const effectiveDocType = result.documentType ?? type;
       const supplierField = result.fields.supplier ?? '';
-      if (
-        effectiveDocType === 'factura' &&
-        supplierField &&
-        isKnownUtilitySupplier(supplierField)
-      ) {
+      if (effectiveType === 'factura' && supplierField && isKnownUtilitySupplier(supplierField)) {
         setAutoDelete(prev => (prev === null ? '1825d' : prev));
       }
 
@@ -780,7 +805,7 @@ export default function AddDocumentScreen() {
             classifyResult.type !== 'altul'
           ) {
             resolvedType = classifyResult.type;
-            setType(classifyResult.type);
+            changeType(classifyResult.type);
           } else {
             const confirmed = await openClassifyConfirmSheet(classifyResult.top3);
             if (!confirmed) {
@@ -788,7 +813,8 @@ export default function AddDocumentScreen() {
               return;
             }
             resolvedType = confirmed;
-            setType(confirmed);
+            changeType(confirmed);
+            typePickedRef.current = true;
           }
         }
       }
@@ -820,23 +846,14 @@ export default function AddDocumentScreen() {
           i === 0 ||
           ocrText.trim().length < AI_MIN_OCR_CHARS_FOR_TEXT_ONLY_PAGE ||
           VISUAL_DETAIL_DOC_TYPES.includes(resolvedType);
-        const imageBase64 = needsImage
-          ? await loadPageBase64ForAi(page.localPath, resolvedType)
-          : undefined;
-
-        const extracted = await extractFieldsWithLlm(resolvedType, ocrText, imageBase64);
-
-        if (Object.keys(extracted.metadata).length > 0) {
-          setMetadata(prev => ({ ...extracted.metadata, ...prev }));
-        }
-        if (extracted.expiry_date && !expiryDateRef.current) {
-          setExpiryDate(extracted.expiry_date);
-          expiryDateRef.current = extracted.expiry_date;
-        }
-        if (extracted.issue_date && !issueDateRef.current) {
-          setIssueDate(extracted.issue_date);
-          issueDateRef.current = extracted.issue_date;
-        }
+        const extracted = await readPageWithAi({
+          type: resolvedType,
+          uri: page.localPath,
+          ocrText,
+          withImage: needsImage,
+        });
+        // Prima pagină are antetul și ștampilele: AI-ul care a văzut-o bate citirea de pe telefon.
+        fillForm(resolvedType, extracted, { replace: i === 0 });
         if (extracted.note) {
           fileNotes.push(extracted.note);
         }
@@ -846,12 +863,12 @@ export default function AddDocumentScreen() {
           ocrStructuredTextsRef.current.set(page.localPath, extracted.ocr_text);
         }
 
-        // Talon fără expiry → ștampilă ITP ilizibilă, cere completare manuală
-        if (resolvedType === 'talon' && !extracted.expiry_date && !expiryDateRef.current) {
-          const warning =
-            extracted.metadata.itp_warning ??
-            'Nu am putut detecta cu certitudine data expirării ITP de pe ștampila talonului. Verifică talonul și completează manual data în câmpul „Expiră".';
-          Alert.alert('Data ITP necesită completare manuală', warning);
+        // Ștampila ITP n-a putut fi citită sigur: data o completează omul.
+        if (resolvedType === 'talon' && !formRef.current.expiryDate) {
+          Alert.alert(
+            'Data ITP necesită completare',
+            'Nu am putut citi sigur data de pe ultima ștampilă ITP. Completeaz-o la „Scadență ITP", de pe talon.'
+          );
         }
       }
 
@@ -887,11 +904,11 @@ export default function AddDocumentScreen() {
           // ML Kit nu suportă PDF — încearcă extracție text
           await scanCodes(page.localPath);
           applyCodes(type);
-          const text = await extractTextFromPdf(page.localPath);
-          const pdfText = text.trim();
-          const pdfDisplay = pdfText || '[PDF atașat – fișier tip imagine/scan, fără text extras]';
+          const pdf = await readPdfText(page.localPath);
+          const pdfDisplay =
+            pdf.text.trim() || '[PDF atașat – fișier tip imagine/scan, fără text extras]';
           ocrTextsRef.current.set(page.localPath, pdfDisplay);
-          ocrStructuredTextsRef.current.set(page.localPath, pdfDisplay);
+          ocrStructuredTextsRef.current.set(page.localPath, pdf.layoutText || pdfDisplay);
         } else {
           await runOcrOnImage(page.localPath, true);
         }
@@ -974,12 +991,12 @@ export default function AddDocumentScreen() {
       try {
         await scanCodes(dest);
         applyCodes(type);
-        const text = await extractTextFromPdf(dest);
+        const { text, layoutText } = await readPdfText(dest);
         const pdfText = text.trim();
         // Chiar dacă PDF-ul nu are text (scan), marcăm că există un PDF atașat
         const displayText = pdfText || '[PDF atașat – fișier tip imagine/scan, fără text extras]';
         ocrTextsRef.current.set(dest, displayText);
-        ocrStructuredTextsRef.current.set(dest, displayText);
+        ocrStructuredTextsRef.current.set(dest, layoutText || displayText);
         setLiveOcrText(Array.from(ocrStructuredTextsRef.current.values()).join('\n\n---\n\n'));
         if (pdfText) {
           if (pdfText.length < 100) {
@@ -989,31 +1006,19 @@ export default function AddDocumentScreen() {
             );
           }
           const detectedType = typeFromCodes() ?? detectDocumentType(text);
-          if (
-            detectedType &&
-            detectedType !== 'altul' &&
-            detectedType !== 'custom' &&
-            contextVisibleDocTypes.includes(detectedType)
-          ) {
-            setType(detectedType);
-            setCustomTypeId(null);
-            setMetadata({});
-          }
+          const accepted =
+            !!detectedType &&
+            contextVisibleDocTypes.includes(detectedType) &&
+            mayBecome(detectedType, text);
+          if (accepted) changeType(detectedType);
+          const effectiveType = typeRef.current;
           const info = extractDocumentInfo(text);
-          const effectiveType = detectedType ?? type;
-          const fields = extractFieldsForType(effectiveType, text);
-          if (Object.keys(fields.metadata).length > 0) {
-            setMetadata(prev => ({ ...fields.metadata, ...prev }));
-          }
-          const dates = datesFor(effectiveType, fields, info);
-          if (dates.expiry_date && !expiryDateRef.current) {
-            setExpiryDate(dates.expiry_date);
-            expiryDateRef.current = dates.expiry_date;
-          }
-          if (dates.issue_date && !issueDateRef.current) {
-            setIssueDate(dates.issue_date);
-            issueDateRef.current = dates.issue_date;
-          }
+          const fields = extractFieldsForType(effectiveType, text, layoutText);
+          fillForm(
+            effectiveType,
+            { ...fields, ...datesFor(effectiveType, fields, info) },
+            { replace: false }
+          );
           applyCodes(effectiveType);
           const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(pdfText, info);
           if (summary) {
@@ -1285,8 +1290,8 @@ export default function AddDocumentScreen() {
         const vehDocs = await getDocumentsByEntity('vehicle_id', vehId);
         const overlap = findOverlappingDoc(vehDocs, {
           type,
-          issue_date: issueDateRef.current.trim() || undefined,
-          expiry_date: expiryDateRef.current.trim() || undefined,
+          issue_date: formRef.current.issueDate.trim() || undefined,
+          expiry_date: formRef.current.expiryDate.trim() || undefined,
         });
         if (overlap) {
           const until = overlap.expiry_date
@@ -1314,8 +1319,10 @@ export default function AddDocumentScreen() {
       const newDoc = await createDocument({
         type,
         custom_type_id: type === 'custom' ? (customTypeId ?? undefined) : undefined,
-        issue_date: issueDateRef.current.trim() || undefined,
-        expiry_date: !isNoExpiryType(type) ? expiryDateRef.current.trim() || undefined : undefined,
+        issue_date: formRef.current.issueDate.trim() || undefined,
+        expiry_date: !isNoExpiryType(type)
+          ? formRef.current.expiryDate.trim() || undefined
+          : undefined,
         note: note.trim() || undefined,
         file_path: pages[0]?.localPath ? toRelativePath(pages[0].localPath) : undefined,
         person_id: entityLinks.find(l => l.entityType === 'person')?.entityId,
@@ -1328,7 +1335,7 @@ export default function AddDocumentScreen() {
         metadata: applyItpReviewFlag(
           metadata,
           type,
-          expiryDateRef.current.trim(),
+          formRef.current.expiryDate.trim(),
           confirmedItpDate
         ),
         auto_delete: autoDelete ?? undefined,
@@ -1344,7 +1351,7 @@ export default function AddDocumentScreen() {
       await refresh();
       scheduleExpirationReminders().catch(() => {});
 
-      const finalExpiry = expiryDateRef.current.trim();
+      const finalExpiry = formRef.current.expiryDate.trim();
       const navigateBack = () => {
         if (!navigateBackToSource(params.from, params.entityId)) {
           router.replace('/(tabs)/documente');
@@ -1554,7 +1561,6 @@ export default function AddDocumentScreen() {
             const combinedText = Array.from(ocrTextsRef.current.values()).join('\n\n---\n\n');
             setTypeManual(value);
             setCustomTypeId(null);
-            setMetadata({});
             const extracted = withCodes(
               value,
               extractFieldsForType(
@@ -1564,15 +1570,17 @@ export default function AddDocumentScreen() {
               ),
               mergeCodes(codesRef.current.values())
             );
-            if (Object.keys(extracted.metadata).length > 0) {
-              setMetadata(extracted.metadata);
+            typedRef.current.clear();
+            setFormValues({ ...formRef.current, metadata: extracted.metadata });
+            if (extracted.expiry_date || extracted.issue_date) {
+              fillForm(value, { ...extracted, metadata: {} }, { replace: true });
             }
             setTypePickerVisible(false);
           }}
           onSelectCustom={id => {
             setTypeManual('custom');
             setCustomTypeId(id);
-            setMetadata({});
+            setFormValues({ ...formRef.current, metadata: {} });
             setTypePickerVisible(false);
           }}
           onPressHiddenTypesLink={() => router.push('/(tabs)/setari')}
@@ -1584,7 +1592,13 @@ export default function AddDocumentScreen() {
           type={type}
           metadata={metadata}
           editable={!loading}
-          onChange={(key, value) => setMetadata(prev => ({ ...prev, [key]: value }))}
+          onChange={(key, value) => {
+            typedRef.current.add(key);
+            setFormValues({
+              ...formRef.current,
+              metadata: { ...formRef.current.metadata, [key]: value },
+            });
+          }}
         />
 
         {/* 4. DATE */}
@@ -1592,7 +1606,8 @@ export default function AddDocumentScreen() {
           label="Data emisiune (opțional)"
           value={issueDate}
           onChange={v => {
-            issueDateRef.current = v;
+            typedRef.current.add(ISSUE_DATE_KEY);
+            formRef.current = { ...formRef.current, issueDate: v };
             setIssueDate(v);
           }}
           disabled={loading}
@@ -1602,7 +1617,8 @@ export default function AddDocumentScreen() {
             label={EXPIRY_FIELD_LABEL[type] ?? 'Data expirare (opțional)'}
             value={expiryDate}
             onChange={v => {
-              expiryDateRef.current = v;
+              typedRef.current.add(EXPIRY_DATE_KEY);
+              formRef.current = { ...formRef.current, expiryDate: v };
               setExpiryDate(v);
               setConfirmedItpDate(v);
             }}

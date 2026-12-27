@@ -7,6 +7,7 @@
  */
 
 import { extractText } from '@/services/ocr';
+import { reconstructLayout } from '@/services/ocrLayout';
 import { deleteTemporary } from '@/services/fileUtils';
 import * as FileSystem from 'expo-file-system/legacy';
 import { EncodingType } from 'expo-file-system/legacy';
@@ -35,14 +36,23 @@ try {
 const MAX_PAGES = 10; // limităm la primele 10 pagini
 
 /**
- * Extrage text din PDF redând fiecare pagină ca imagine și rulând ML Kit OCR.
- * @param fileUri URI local (file:// sau path absolut)
- * @returns textul extras concatenat din toate paginile
+ * Paginile PDF au 72 de puncte pe inch, deci scale 3 = 216 DPI. La 1.5 (108 DPI), pe un act scanat într-o
+ * pagină A4 rubricile mici nu se mai citeau: un talon din PDF rămânea fără tip și fără date.
  */
-export async function extractTextFromPdfViaOcr(fileUri: string): Promise<string> {
+const OCR_SCALE = 3;
+
+export interface PdfText {
+  text: string;
+  /** Același text, așezat pe rânduri după poziție (`reconstructLayout`). */
+  layoutText: string;
+}
+
+/** Textul unui PDF, redând fiecare pagină ca imagine și rulând ML Kit OCR. Gol dacă nu se poate reda. */
+export async function readPdfViaOcr(fileUri: string): Promise<PdfText> {
+  const empty = { text: '', layoutText: '' };
   if (!_getPdfPageCount || !_renderPdfPage) {
     console.log('[pdfOcr] modul nativ PdfRenderer indisponibil');
-    return '';
+    return empty;
   }
 
   const uri = fileUri.startsWith('file://') ? fileUri : `file://${fileUri}`;
@@ -53,20 +63,21 @@ export async function extractTextFromPdfViaOcr(fileUri: string): Promise<string>
     console.log(`[pdfOcr] ${pageCount} pagini`);
   } catch (e) {
     console.log('[pdfOcr] eroare getPageCount:', e instanceof Error ? e.message : String(e));
-    return '';
+    return empty;
   }
 
   const pagesToProcess = Math.min(pageCount, MAX_PAGES);
   const texts: string[] = [];
+  const layouts: string[] = [];
 
   for (let i = 0; i < pagesToProcess; i++) {
     let imageUri: string | null = null;
     try {
-      // Redăm pagina ca JPEG (scale 1.5 = ~150 DPI, suficient pentru OCR)
-      imageUri = await _renderPdfPage(uri, i, 1.5);
+      imageUri = await _renderPdfPage(uri, i, OCR_SCALE);
       const result = await extractText(imageUri);
       if (result.text.trim()) {
         texts.push(result.text.trim());
+        layouts.push(reconstructLayout(result.rawBlocks));
         console.log(`[pdfOcr] pagina ${i + 1}: ${result.text.length} chars`);
       }
     } catch (e) {
@@ -79,9 +90,24 @@ export async function extractTextFromPdfViaOcr(fileUri: string): Promise<string>
     }
   }
 
-  const combined = texts.join('\n');
-  console.log(`[pdfOcr] total ${combined.length} chars din ${pagesToProcess} pagini`);
-  return combined;
+  const text = texts.join('\n');
+  console.log(`[pdfOcr] total ${text.length} chars din ${pagesToProcess} pagini`);
+  return { text, layoutText: layouts.join('\n') };
+}
+
+/** Rulează `use` pe imaginea unei pagini: fișierul însuși, sau prima pagină a unui PDF, redată temporar. */
+export async function withPageImage<T>(
+  filePathOrUri: string,
+  use: (imageUri: string) => Promise<T>
+): Promise<T | null> {
+  if (!isPdfFile(filePathOrUri)) return use(filePathOrUri);
+  if (!_renderPdfPage) return null;
+  const image = await _renderPdfPage(filePathOrUri, 0, OCR_SCALE);
+  try {
+    return await use(image);
+  } finally {
+    void deleteTemporary(image).catch(() => {});
+  }
 }
 
 /**

@@ -53,6 +53,14 @@ E UU1HSDAG5N1234567\tP.3 MOTORINA\tQ
 J AUTOTURISM M1\tR GRI\tS.1 5
 Y K123456\tZ SRPCIV Bucuresti`;
 
+// Data ITP tipărită contează doar cât n-a trecut.
+beforeAll(() => {
+  jest.useFakeTimers({ now: new Date('2026-12-27T12:00:00Z') });
+});
+afterAll(() => {
+  jest.useRealTimers();
+});
+
 describe('rubricile talonului', () => {
   it('talon nou: fiecare valoare de la codul ei, cu greșelile OCR', () => {
     expect(readCertificateCodes(TALON_NOU)).toEqual({
@@ -215,6 +223,8 @@ describe('AI-ul nu bate codul tipărit', () => {
       vin: 'WV2ZZZ7HZKH012045',
       serie_civ: 'K123456',
       data_prima_inmatriculare: '28.02.2019',
+      // Talonul n-are anul fabricației: se ia din prima înmatriculare.
+      an_fabricatie: '2019',
       culoare: 'Gri',
     });
   });

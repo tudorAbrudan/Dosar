@@ -104,6 +104,9 @@ node scripts/medical-ai-guard-audit.js --strict
 echo "▸ Silent AI catch audit (no console.warn-only on AI errors)..."
 node scripts/silent-ai-catch-audit.js --strict
 
+echo "▸ Reading merge audit (strict)..."
+node scripts/reading-merge-audit.js --strict
+
 echo "▸ AI vision payload audit (imagini necomprimate trimise la AI)..."
 node scripts/ai-vision-payload-audit.js --strict
 

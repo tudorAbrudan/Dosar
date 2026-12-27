@@ -3,13 +3,15 @@
  * talonului / CIV-ului și perioada poliței RCA. AI-ul completează golurile, nu interpretează peste ele.
  */
 import type { DocumentType } from '@/types';
+import { todayIso } from '../localDate';
+import { itpDateFromText } from './auto';
 import {
   isoToRo,
   isVehicleCertificate,
   readCertificateCodes,
   reconcileCertificateFields,
 } from './certificate';
-import { findPolicyPeriod } from './utils';
+import { allDates, findPolicyPeriod } from './utils';
 
 export interface AiReading {
   fields: Record<string, string>;
@@ -29,13 +31,20 @@ export function reconcileWithText(
     const codes = readCertificateCodes(...texts);
     // Prima înmatriculare (B) nu e data documentului.
     const guessed = ai.issueDate === codes.firstRegistration ? undefined : ai.issueDate;
-    return {
-      ...ai,
-      fields: reconcileCertificateFields(type, codes, ai.fields),
-      issueDate: codes.issuedOn ?? codes.registeredOn ?? guessed,
-    };
+    const issueDate = codes.issuedOn ?? codes.registeredOn ?? guessed;
+    const fields = reconcileCertificateFields(type, codes, ai.fields);
+    if (type !== 'talon') {
+      // Un an care nu apare pe document e ghicit sau copiat din exemplul din instrucțiuni.
+      if (!texts.some(text => text.includes(fields.an_fabricatie))) delete fields.an_fabricatie;
+      return { ...ai, fields, issueDate };
+    }
+    const expiryDate =
+      itpFromAi(ai.expiryDate, texts, issueDate) ?? itpDateFromText(texts, issueDate);
+    delete fields.itp_expiry_date;
+    if (expiryDate) fields.itp_expiry_date = isoToRo(expiryDate);
+    return { ...ai, fields, issueDate, expiryDate };
   }
-  if (type === 'rca') {
+  if (type === 'rca' || type === 'casco') {
     const period = texts.map(findPolicyPeriod).find(Boolean);
     if (!period) return ai;
     return {
@@ -45,4 +54,18 @@ export function reconcileWithText(
     };
   }
   return ai;
+}
+
+/**
+ * Data ITP propusă de AI. Se aruncă dacă e a altei rubrici sau dacă e data tipărită, deja trecută: atunci
+ * AI-ul n-a văzut ștampila de sub ea, scrisă de mână.
+ */
+function itpFromAi(
+  iso: string | undefined,
+  texts: string[],
+  issuedOn: string | undefined
+): string | undefined {
+  if (!iso || iso <= (issuedOn ?? '')) return undefined;
+  const printed = texts.some(text => allDates(text).includes(iso));
+  return printed && iso < todayIso() ? undefined : iso;
 }

@@ -59,7 +59,7 @@ const TALON_EXPIRY_RULE = `expiry_date pentru "talon" = data ULTIMEI inspecții 
 
 /** Rubricile comune ale talonului și CIV-ului (Ordinul MAI 1454/2006), pe cheile din `documentFields.ts`. */
 const CERTIFICATE_FIELDS_HINT =
-  'marca (D.1), model (D.3, denumirea comercială), vin (E, 17 caractere, fără I/O/Q), category (J, ex. "M1"), data_prima_inmatriculare (B, ZZ.LL.AAAA; NU I sau I.1), an_fabricatie (doar dacă scrie explicit), combustibil (P.3), cilindree_cm3 (P.1), putere_kw (P.2), masa_max_kg (F.1; NU G, masa în serviciu, tipărită lângă și mai mică), nr_locuri (S.1), culoare (R), serie_civ (seria cărții de identitate a vehiculului: o literă + 6 cifre; pe talon doar la câmpul Y, iar „Numărul certificatului" NU e seria CIV)';
+  'marca (D.1), model (D.3, denumirea comercială), vin (E, 17 caractere, fără I/O/Q), category (J, ex. "M1"), data_prima_inmatriculare (B, ZZ.LL.AAAA; NU I sau I.1), an_fabricatie (doar pe CIV, la „Anul fabricației"; pe talon nu e tipărit, omite cheia), combustibil (P.3), cilindree_cm3 (P.1), putere_kw (P.2), masa_max_kg (F.1; NU G, masa în serviciu, tipărită lângă și mai mică), nr_locuri (S.1), culoare (R), serie_civ (seria cărții de identitate a vehiculului: o literă + 6 cifre; pe talon doar la câmpul Y, iar „Numărul certificatului" NU e seria CIV)';
 
 const BILET_TRIMITERE_EXPIRY_RULE = `expiry_date pentru "bilet_trimitere" = data_emiterii + 30 zile (afecțiune ACUTĂ/SUBACUTĂ) sau + 90 zile (afecțiune CRONICĂ). Reguli CNAS Romania:
 

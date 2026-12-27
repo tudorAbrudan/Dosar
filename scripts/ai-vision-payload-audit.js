@@ -35,7 +35,7 @@ const SCAN_EXT = /\.(ts|tsx)$/;
 
 /** Apeluri care duc un base64 de imagine la un provider AI vision. */
 const VISION_CALL_RE =
-  /\b(sendAiRequestWithImage|extractFieldsWithLlm|classifyDocument|mapOcrWithAi|mapFuelReceiptWithAi|mapUtilityInvoiceWithAi)\s*\(/;
+  /\b(sendAiRequestWithImage|readPageWithAi|extractFieldsWithLlm|classifyDocument|mapOcrWithAi|mapFuelReceiptWithAi|mapUtilityInvoiceWithAi)\s*\(/;
 
 /** Asignare de base64 direct din citirea fișierului. */
 const RAW_READ_RE =

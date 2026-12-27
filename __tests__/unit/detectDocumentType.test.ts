@@ -5,7 +5,7 @@ import { detectDocumentType } from '@/services/ocr';
 // model local, care n-are vision și lucrează doar pe textul OCR).
 describe('detectDocumentType — talon', () => {
   it('detectează talonul din „certificatul de înmatriculare" (formă articulată)', () => {
-    const ocr = 'ANEXA LA CERTIFICATUL DE ÎNMATRICULARE\nNr. C01018964J\nCJ-14-MXY';
+    const ocr = 'ANEXA LA CERTIFICATUL DE ÎNMATRICULARE\nNr. C01234567J\nCJ-10-ABC';
     expect(detectDocumentType(ocr)).toBe('talon');
   });
 
@@ -25,7 +25,7 @@ describe('detectDocumentType — talon', () => {
     // Panoul-anexă al talonului listează inspecțiile tehnice (plural) — nu trebuie
     // să declanșeze tipul „itp" (care cere „inspecție tehnică", singular).
     const ocr =
-      'CERTIFICATUL DE ÎNMATRICULARE\nINSPECȚII TEHNICE PERIODICE\nAUTOTURISM M1\n08.12.2024';
+      'CERTIFICATUL DE ÎNMATRICULARE\nINSPECȚII TEHNICE PERIODICE\nAUTOTURISM M1\n10.10.2023';
     expect(detectDocumentType(ocr)).toBe('talon');
   });
 

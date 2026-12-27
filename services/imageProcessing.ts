@@ -96,11 +96,31 @@ export async function compressImageToBase64ForAi(
   uri: string,
   profile: AiImageProfile = AI_IMAGE_PROFILE_DEFAULT
 ): Promise<string> {
-  const result = await ImageManipulator.manipulateAsync(
+  return toBase64Jpeg(uri, [{ resize: { width: profile.width } }], profile.compress);
+}
+
+/** O zonă din imagine, mărită la `width` px: pentru detalii care se pierd pe pagina întreagă. */
+export async function cropImageToBase64ForAi(
+  uri: string,
+  crop: { originX: number; originY: number; width: number; height: number },
+  width: number
+): Promise<string> {
+  return toBase64Jpeg(
     uri,
-    [{ resize: { width: profile.width } }],
-    { compress: profile.compress, format: ImageManipulator.SaveFormat.JPEG }
+    [{ crop }, { resize: { width } }],
+    AI_IMAGE_PROFILE_HIGH_DETAIL.compress
   );
+}
+
+async function toBase64Jpeg(
+  uri: string,
+  actions: ImageManipulator.Action[],
+  compress: number
+): Promise<string> {
+  const result = await ImageManipulator.manipulateAsync(uri, actions, {
+    compress,
+    format: ImageManipulator.SaveFormat.JPEG,
+  });
   try {
     return await FileSystem.readAsStringAsync(result.uri, {
       encoding: FileSystem.EncodingType.Base64,

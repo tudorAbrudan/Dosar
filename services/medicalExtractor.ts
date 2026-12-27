@@ -23,7 +23,7 @@ import {
   getAiUsageToday,
 } from './aiProvider';
 import { db } from './db';
-import { extractTextFromPdfViaOcr } from './pdfOcr';
+import { readPdfViaOcr } from './pdfOcr';
 import { extractText as ocrImage } from './ocr';
 import { isPdfFile } from './pdfExtractor';
 import {
@@ -308,7 +308,7 @@ async function ocrFromDocument(doc: Document): Promise<string> {
   let text = '';
   try {
     if (isPdfFile(path)) {
-      text = await extractTextFromPdfViaOcr(path);
+      text = (await readPdfViaOcr(path)).text;
     } else {
       const result = await ocrImage(path);
       text = (result?.text ?? '').toString();

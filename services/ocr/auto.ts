@@ -1,8 +1,16 @@
-import { extractPlateNumber } from '../ocr';
+import { todayIso } from '../localDate';
 import { MONEY, amountAfter } from './money';
 import type { ExtractResult } from './types';
 import { certificateFields, isoToRo, readCertificateCodes } from './certificate';
-import { findDateNear, findPolicyPeriod, mmYyyyToSortKey } from './utils';
+import { extractPlateNumber } from './plate';
+import { foldDiacritics, joinDates } from './text';
+import {
+  allDates,
+  findDateNear,
+  findInspectionPeriod,
+  findPolicyPeriod,
+  mmYyyyToSortKey,
+} from './utils';
 import { detectInsurer, detectInsurerFromPolicyNumber } from './insurers';
 
 // ─── TALON (Certificat de Înmatriculare) ─────────────────────────────────────
@@ -20,7 +28,7 @@ export function extractTalonDoc(text: string, layoutText = ''): ExtractResult {
     .filter((d): d is string => !!d)
     .sort()
     .pop();
-  const itpIso = findItpDate(text, printed) ?? findItpDate(layoutText, printed);
+  const itpIso = itpDateFromText([text, layoutText], printed);
   if (itpIso) meta['itp_expiry_date'] = isoToRo(itpIso);
 
   // Data documentului = emiterea certificatului (I.1), nu prima înmatriculare (B).
@@ -31,10 +39,23 @@ export function extractTalonDoc(text: string, layoutText = ''): ExtractResult {
   };
 }
 
+/**
+ * Scadența ITP care se poate citi din text, pe telefon. O dată trecută nu se întoarce: sub ea sunt
+ * ștampilele următoare, scrise de mână, pe care OCR-ul nu le citește. Mai bine de completat decât
+ * „ITP expirat" la o mașină cu inspecția făcută.
+ */
+export function itpDateFromText(texts: string[], after = ''): string | undefined {
+  const dates = texts
+    .map(text => findItpDate(joinDates(text), after))
+    .filter((iso): iso is string => !!iso && iso >= todayIso());
+  return dates.sort().pop();
+}
+
 /** Data următoarei inspecții tehnice, din tabelul de pe anexă. */
-function findItpDate(text: string, after = ''): string | undefined {
+function findItpDate(text: string, after: string): string | undefined {
   // Data completă de sub eticheta tabelului; la mai multe rânduri, ultima inspecție e cea mai târzie.
-  const table = text.match(/data\s+urm[\s\S]*/i)?.[0] ?? '';
+  const table =
+    text.match(/data\s+urm[\s\S]*|inspec\S{1,4}\s*tehnice\s*periodice[\s\S]*/i)?.[0] ?? '';
   const full = [
     ...table.matchAll(/(0[1-9]|[12]\d|3[01])[.\/-](0[1-9]|1[0-2])[.\/-](20\d{2})(?!\d)/g),
   ]
@@ -65,55 +86,42 @@ export function extractCarteAuto(text: string, layoutText = ''): ExtractResult {
   return { metadata: certificateFields('carte_auto', text, layoutText) };
 }
 
-// ─── RCA ─────────────────────────────────────────────────────────────────────
+// ─── RCA / CASCO ─────────────────────────────────────────────────────────────
 
-export function extractRca(text: string): ExtractResult {
+/** Ce au în comun polițele auto: număr, asigurător, mașină, primă și perioadă. */
+function readCarPolicy(text: string): ExtractResult {
   const meta: Record<string, string> = {};
+  const plain = foldDiacritics(text);
 
-  // Nr. poliță — pattern extins:
-  const policyPatterns = [
-    /(?:poli[tț][aă]|contract|serie[:\s]+nr\.?)\s*[:\s]+([A-Z0-9][A-Z0-9\-\/]{4,35})/i,
-    /\b(RO\/?[A-Z0-9]{2,6}[A-Z0-9\-\/]{3,25})\b/,
-  ];
-  for (const p of policyPatterns) {
-    const m = text.match(p);
-    if (m) {
-      meta['policy_number'] = m[1].trim();
-      break;
-    }
-  }
+  // Numărul poliței are mereu cifre: „ASIGURARE SA ROMANIA" nu e unul.
+  const number = '(?=[A-Z0-9/-]*\\d{3})[A-Z0-9][A-Z0-9/-]{4,35}';
+  const split = plain.match(/\bseria[:\s]+([A-Z]{2}[A-Z0-9/]{0,15})\s+nr\.?[:\s]+(\d{6,12})\b/i);
+  const policy = split
+    ? `${split[1]} ${split[2]}`
+    : (plain.match(
+        new RegExp(`(?:polita|contract\\w*|serie)[:\\s]+(?:nr\\.?[:\\s]*)?(${number})`, 'i')
+      ) ??
+        plain.match(
+          new RegExp(`\\b(RO(?=[A-Z0-9/-]*\\d{3})/?[A-Z0-9]{2,6}[A-Z0-9/-]{3,25})\\b`)
+        ))?.[1].trim();
+  if (policy) meta['policy_number'] = policy.toUpperCase();
 
-  // Asigurator — mai întâi din text, fallback din nr. poliță
-  const insurerFromText = detectInsurer(text);
-  if (insurerFromText) {
-    meta['insurer'] = insurerFromText;
-  } else if (meta['policy_number']) {
-    const insurerFromPolicy = detectInsurerFromPolicyNumber(meta['policy_number']);
-    if (insurerFromPolicy) meta['insurer'] = insurerFromPolicy;
-  }
+  // Asigurator: mai întâi din text, altfel din prefixul numărului de poliță.
+  const insurer = detectInsurer(plain) ?? (policy && detectInsurerFromPolicyNumber(policy));
+  if (insurer) meta['insurer'] = insurer;
 
-  // Nr. înmatriculare
   const plate = extractPlateNumber(text);
   if (plate) meta['plate'] = plate;
 
-  // Marcă / model vehicul
-  const marcaModelPatterns = [
-    /(?:marc[aă](?:\s*\/\s*model)?|tip\s*vehicul|autoturism)\s*[:\s]+([A-Z][A-Za-zĂÂÎȘȚăâîșț0-9\s\-]{2,30})/i,
-    /(?:marca)\s*[:\s]+([A-Z][A-Za-z\s\-]{2,20})/i,
-  ];
-  for (const p of marcaModelPatterns) {
-    const m = text.match(p);
-    if (m) {
-      meta['marca_model'] = m[1].trim().slice(0, 40);
-      break;
-    }
-  }
+  const car = text.match(
+    /(?:marc[aă](?:[ ]*[\/,][ ]*(?:model|tip))?|tip[ ]*vehicul|auto(?:turism|vehicul))[ ]*[:\t][ \t]*([A-Z][A-Za-zĂÂÎȘȚăâîșț0-9 \-]{2,30})/i
+  );
+  if (car) meta['marca_model'] = car[1].trim();
 
-  // Prima de asigurare — caută suma totală de plată
   const prima =
-    amountAfter(text, ['prim[aă]\\s*(?:de\\s*asigurare|total[aă])?']) ??
-    amountAfter(text, ['\\btotal\\s*(?:de\\s*plat[aă])?'], { money: `${MONEY}\\s*(?:RON|lei)` }) ??
-    amountAfter(text, ['de\\s*plat[aă]']);
+    amountAfter(plain, ['prima\\s*(?:de\\s*asigurare|totala)?']) ??
+    amountAfter(plain, ['\\btotal\\s*(?:de\\s*plata)?'], { money: `${MONEY}\\s*(?:RON|lei)` }) ??
+    amountAfter(plain, ['de\\s*plata']);
   if (prima) meta['prima'] = prima;
 
   const period = findPolicyPeriod(text);
@@ -133,6 +141,15 @@ export function extractRca(text: string): ExtractResult {
   return { metadata: meta, expiry_date: expiry, issue_date: issue };
 }
 
+export function extractRca(text: string): ExtractResult {
+  return readCarPolicy(text);
+}
+
+/** Pe CASCO sunt și scadențele ratelor: perioada poliței se recunoaște după lungime, nu după locul ei. */
+export function extractCasco(text: string): ExtractResult {
+  return readCarPolicy(text);
+}
+
 // ─── ITP ─────────────────────────────────────────────────────────────────────
 
 export function extractItp(text: string): ExtractResult {
@@ -141,10 +158,16 @@ export function extractItp(text: string): ExtractResult {
   const plate = extractPlateNumber(text);
   if (plate) meta['plate'] = plate;
 
-  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|urm[aă]toarea\s*inspec[tț]ie/i);
-  const issue = findDateNear(text, /data\s*inspec[tț]iei?/i);
+  const period = findInspectionPeriod(text);
+  const expiry =
+    findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|urm[aă]toare\w*\s*inspec/i) ?? period?.to;
+  const issue = findDateNear(text, /data\s*inspec[tț]i/i) ?? period?.from;
 
-  return { metadata: meta, expiry_date: expiry, issue_date: issue };
+  return {
+    metadata: meta,
+    expiry_date: expiry,
+    issue_date: issue === expiry ? period?.from : issue,
+  };
 }
 
 // ─── VIGNETĂ ─────────────────────────────────────────────────────────────────
@@ -155,28 +178,12 @@ export function extractVigneta(text: string): ExtractResult {
   const plate = extractPlateNumber(text);
   if (plate) meta['plate'] = plate;
 
-  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|expiră/i);
+  // Pe rovinietă sunt doar emiterea, începutul și sfârșitul: ultima dată e expirarea.
+  const dates = allDates(text);
+  const expiry =
+    findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|expir[ăa]/i) ??
+    (dates.length >= 2 ? dates[dates.length - 1] : undefined);
   const issue = findDateNear(text, /data\s*emit|data\s*[îi]nregistr[aă]rii/i);
-
-  return { metadata: meta, expiry_date: expiry, issue_date: issue };
-}
-
-// ─── CASCO ───────────────────────────────────────────────────────────────────
-
-export function extractCasco(text: string): ExtractResult {
-  const meta: Record<string, string> = {};
-
-  const policy = text.match(/(?:poli[tț][aă]|contract|nr\.?)\s*[:\s]+([A-Z0-9\-\/]{5,30})/i);
-  if (policy) meta['policy_number'] = policy[1].trim();
-
-  const insurer = detectInsurer(text);
-  if (insurer) meta['insurer'] = insurer;
-
-  const plate = extractPlateNumber(text);
-  if (plate) meta['plate'] = plate;
-
-  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|perioad[aă].*la/i);
-  const issue = findDateNear(text, /data\s*emit|[îi]ncepere/i);
 
   return { metadata: meta, expiry_date: expiry, issue_date: issue };
 }

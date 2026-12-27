@@ -1,68 +1,109 @@
 import { extractDobFromCnp } from '../ocr';
+import { isoToRo } from './certificate';
+import { findCnp } from './cnp';
+import { readMrz } from './mrz';
+import { foldDiacritics, joinDates } from './text';
 import type { ExtractResult } from './types';
-import { findDateNear } from './utils';
+import { allDates, findDateNear } from './utils';
 
 // ─── BULETIN ─────────────────────────────────────────────────────────────────
 
+const ID_NUMBER = /\b([A-Z]{2})\s*(?:NR\.?\s*)?(\d{6})\b/;
+
 export function extractBuletin(text: string): ExtractResult {
-  const meta: Record<string, string> = {};
+  const plain = joinDates(foldDiacritics(text));
+  const mrz = readMrz(text);
+  const cnp = findCnp(text) ?? mrz?.cnp;
+  const born = mrz?.birthDate ?? (cnp && extractDobFromCnp(cnp));
+  const series = mrz?.number?.match(/^([A-Z]{2})(\d{6,7})$/) ?? plain.match(ID_NUMBER);
 
-  const cnp = text.match(/\b([1-8]\d{12})\b/);
-  if (cnp) {
-    meta['cnp'] = cnp[1];
-    const dob = extractDobFromCnp(cnp[1]);
-    if (dob) {
-      const [y, m, d] = dob.split('-');
-      meta['birth_date'] = `${d}.${m}.${y}`;
-    }
-  }
+  const meta = compact({
+    cnp,
+    birth_date: born && isoToRo(born),
+    series: series ? `${series[1]} ${series[2]}` : undefined,
+    surname: mrz?.surname,
+    given_names: mrz?.givenNames,
+    sex: mrz?.sex,
+    citizenship: mrz?.nationality === 'ROU' ? 'Română' : undefined,
+    place_of_birth: linesAfter(text, /place of birth|loc nast/i, 1),
+    address: addressIn(text),
+    issuer: plain
+      .match(/(?:[il]ssued by|emis[ae]? de)[:\s]*([A-Z][^\n\t]{3,60}?)(?=\s*(?:valab|\t|\n|$))/i)?.[1]
+      .replace(/^\/?\s*(?:delivree par|[il]ssued by)[\/\s]*/i, '')
+      .trim(),
+  });
 
-  const series = text.match(/\b([A-Z]{2})\s*(\d{6})\b/);
-  if (series) meta['series'] = `${series[1]} ${series[2]}`;
-
-  // Adresă domiciliu (pe unele CI-uri apare pe față sau verso)
-  const addrByKeyword = text.match(/(?:domiciliu|adres[aă])\s*:?\s*\n?\s*(.{10,120})/i);
-  if (addrByKeyword) {
-    meta['address'] = addrByKeyword[1].trim().replace(/\s+/g, ' ');
-  } else {
-    const addrInline = text.match(
-      /\b(?:str\.|strada|b-dul|bulevardul?|calea|aleea|bd\.)\s+[A-ZĂÂÎȘȚ][^\n]{5,80}/i
-    );
-    if (addrInline) meta['address'] = addrInline[0].trim().replace(/\s+/g, ' ');
-  }
-
-  // Format specific CI română: "07.07.16-28.09.2026" (emisiune YY – expirare YYYY)
-  let expiry: string | undefined;
-  let issue: string | undefined;
-  const validityRange = text.match(
-    /(\d{2})[.\/-](\d{2})[.\/-](\d{2})\s*[-–]\s*(\d{2})[.\/-](\d{2})[.\/-](\d{4})/
+  // Pe buletinul vechi, valabilitatea e pe un rând: „07.07.21-28.09.2031".
+  const range = plain.match(
+    /(\d{2})[./-](\d{2})[./-](\d{2})\s*[-–]\s*(\d{2})[./-](\d{2})[./-](\d{4})/
   );
-  if (validityRange) {
-    const issueYearShort = parseInt(validityRange[3], 10);
-    const issueYear = issueYearShort < 50 ? 2000 + issueYearShort : 1900 + issueYearShort;
-    issue = `${issueYear}-${validityRange[2]}-${validityRange[1]}`;
-    expiry = `${validityRange[6]}-${validityRange[5]}-${validityRange[4]}`;
-  } else {
-    expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|valid\s*until/i);
-    issue = findDateNear(text, /eliberat|emis[aă]/i);
-  }
+  const expiry =
+    mrz?.expiryDate ??
+    (range && `${range[6]}-${range[5]}-${range[4]}`) ??
+    findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|valid\s*until|expir/i);
+  const issue = range
+    ? `20${range[3]}-${range[2]}-${range[1]}`
+    : findDateNear(text, /eliberat|emis[aă]|date of issue/i);
 
-  return { metadata: meta, expiry_date: expiry, issue_date: issue };
+  return { metadata: meta, expiry_date: expiry, issue_date: before(issue, expiry) };
+}
+
+function compact(fields: Record<string, string | undefined>): Record<string, string> {
+  return Object.fromEntries(Object.entries(fields).filter((e): e is [string, string] => !!e[1]));
+}
+
+/** Emiterea e mereu înaintea expirării; altfel e aceeași dată, citită de două ori. */
+function before(issue: string | undefined, expiry: string | undefined): string | undefined {
+  return issue && expiry && issue >= expiry ? undefined : issue;
+}
+
+/** Textul de sub o etichetă tipărită în trei limbi („Domiciliu/Adresse/Address"). */
+function linesAfter(text: string, label: RegExp, count: number): string | undefined {
+  const lines = text.split('\n').map(l => l.trim());
+  const at = lines.findIndex(l => label.test(foldDiacritics(l)));
+  if (at < 0) return undefined;
+  const found: string[] = [];
+  for (const line of lines.slice(at + 1, at + 1 + count)) {
+    // Următoarea etichetă, un rând MRZ sau alt câmp: valoarea s-a terminat.
+    if (!line || /\/.*\/|<<|valab|emis[ae]? de|^cnp/i.test(foldDiacritics(line))) break;
+    found.push(line.replace(/\t+/g, ' '));
+  }
+  return found.length > 0 ? found.join(', ') : undefined;
+}
+
+function addressIn(text: string): string | undefined {
+  const under = linesAfter(text, /domiciliu|\baddress\b/i, 3);
+  if (under) return under;
+  // Eticheta și adresa pe același rând; eticheta în trei limbi nu e o adresă.
+  const inline = text.match(/(?:domiciliu|adres[aă])[ ]*:?[ \t]*([^\n/]{10,120})(?:\n|$)/i);
+  if (inline) return inline[1].trim().replace(/\s+/g, ' ');
+  return text
+    .match(/\b(?:str\.|strada|b-dul|bulevardul?|calea|aleea|bd\.)\s*[A-ZĂÂÎȘȚ][^\n]{5,80}/i)?.[0]
+    .trim()
+    .replace(/\s+/g, ' ');
 }
 
 // ─── PAȘAPORT ────────────────────────────────────────────────────────────────
 
 export function extractPasaport(text: string): ExtractResult {
-  const meta: Record<string, string> = {};
+  const mrz = readMrz(text);
+  const printed = foldDiacritics(text).match(
+    /(?:passport no|pasaport nr|nr\. pasaport)[^\dA-Z\n]*\s*((?:[A-Z]{2})?\d{6,9})\b/i
+  );
+  const meta = compact({
+    series: mrz?.number ?? printed?.[1],
+    surname: mrz?.surname,
+    given_names: mrz?.givenNames,
+    nationality: mrz?.nationality,
+    birth_date: mrz ? isoToRo(mrz.birthDate) : undefined,
+    sex: mrz?.sex,
+  });
 
-  // Nr. pașaport: 2 litere + 6-7 cifre
-  const nr = text.match(/\b([A-Z]{2}\d{6,7})\b/);
-  if (nr) meta['series'] = nr[1];
+  const expiry =
+    mrz?.expiryDate ?? findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|expir/i) ?? undefined;
+  const issue = findDateNear(text, /data\s*eliber[aă]ri|eliberat|issue/i);
 
-  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|expiry/i);
-  const issue = findDateNear(text, /data\s*eliber[aă]rii|eliberat|issued/i);
-
-  return { metadata: meta, expiry_date: expiry, issue_date: issue };
+  return { metadata: meta, expiry_date: expiry, issue_date: before(issue, expiry) };
 }
 
 // ─── CERTIFICAT DE BOTEZ ─────────────────────────────────────────────────────
@@ -125,20 +166,37 @@ export function extractCertificatBotez(text: string): ExtractResult {
 
 // ─── PERMIS AUTO ─────────────────────────────────────────────────────────────
 
+const LICENCE_CATEGORY = /\b(AM|A1|A2|A|B1|BE|B|C1E|C1|CE|C|D1E|D1|DE|D|TR|TB|TV)\b/g;
+
+/**
+ * Permisul are rubrici numerotate (Directiva 2006/126/CE): 1 nume, 2 prenume, 3 naștere, 4a emitere,
+ * 4b expirare, 4d CNP, 5 număr, 9 categorii. Fără numărul rubricii, valoarea nu se ghicește.
+ */
 export function extractPermisAuto(text: string): ExtractResult {
-  const meta: Record<string, string> = {};
+  const plain = joinDates(foldDiacritics(text));
+  const rubric = (code: string, value: string): string | undefined =>
+    plain.match(new RegExp(`(?:^|[\\s|])${code}[.,]?[ \\t]*(${value})`, 'm'))?.[1].trim();
+  const date = (code: string): string | undefined =>
+    allDates(rubric(code, '\\d{2}[./-]\\d{2}[./-]\\d{4}') ?? '')[0];
 
-  // Număr permis: 8 cifre
-  const nr = text.match(/\b(\d{8})\b/);
-  if (nr) meta['series'] = nr[1];
+  // Emitere, naștere și expirare: când literele de lângă ele nu se citesc, ordinea lor e tot sigură.
+  const dates = allDates(plain);
+  const inOrder = dates.length === 3 ? dates : [];
+  const born = date('3') ?? inOrder[0];
+  const cats = [...new Set(rubric('9', '[A-Z][A-Z0-9 ,/]*')?.match(LICENCE_CATEGORY) ?? [])];
 
-  // Categorii
-  const catPattern = /\b(A2|A1|B1|BE|C1E|CE|D1E|DE|C1|D1|Tr|Tb|Tv|[ABCDT])\b/g;
-  const cats = [...new Set([...text.matchAll(catPattern)].map(m => m[1]))];
-  if (cats.length > 0) meta['categories'] = cats.join(', ');
-
-  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la/i);
-  const issue = findDateNear(text, /data\s*eliber[aă]rii|eliberat/i);
-
-  return { metadata: meta, expiry_date: expiry, issue_date: issue };
+  return {
+    metadata: compact({
+      surname: rubric('1', '[A-Z][A-Z -]{1,40}'),
+      given_names: rubric('2', '[A-Z][A-Z -]{1,40}'),
+      birth_date: born && isoToRo(born),
+      cnp: findCnp(text),
+      series: rubric('5', '(?=[A-Z0-9]*\\d{5})[A-Z0-9]{6,12}'),
+      categories: cats.join(', '),
+    }),
+    expiry_date:
+      date('4\\s?[bB]') ?? inOrder[2] ?? findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la/i),
+    issue_date:
+      date('4\\s?[aA]') ?? inOrder[1] ?? findDateNear(text, /data\s*eliber[aă]rii|eliberat/i),
+  };
 }

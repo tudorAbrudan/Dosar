@@ -11,6 +11,8 @@
  */
 import type { DocumentType } from '@/types';
 import { findVin, repairVin, vinProblem } from '../vin';
+import { PLATE, extractPlateNumber, plateFrom } from './plate';
+import { foldDiacritics, joinDates } from './text';
 
 export interface CertificateCodes {
   /** A */
@@ -29,7 +31,7 @@ export interface CertificateCodes {
   vin?: string;
   /** F.1 */
   maxMass?: string;
-  /** G: masa în serviciu, citită doar ca să nu fie luată drept masă maximă */
+  /** G sau „Masa proprie" de la Observații, cea mai mare: ca să nu fie luată drept masă maximă */
   serviceMass?: string;
   /** J */
   category?: string;
@@ -50,9 +52,6 @@ export interface CertificateCodes {
   /** „Anul fabricației", doar dacă e scris pe document */
   year?: string;
 }
-
-const COUNTIES =
-  'AB|AG|AR|BC|BH|BN|BR|BT|BV|BZ|CJ|CL|CS|CT|CV|DB|DJ|GJ|GL|GR|HD|HR|IF|IL|IS|MH|MM|MS|NT|OT|PH|SB|SJ|SM|SV|TL|TM|TR|VL|VN|VS|B';
 
 /** OCR-ul amestecă litere chirilice identice la formă („В 28.02.2019"). */
 const CYRILLIC: Record<string, string> = {
@@ -93,8 +92,7 @@ export function isoToRo(iso: string): string {
 }
 
 function cleanLines(text: string): string[] {
-  return text
-    .replace(/[АВСЕНІКМОРЅТУХ]/g, ch => CYRILLIC[ch])
+  return joinDates(text.replace(/[АВСЕНІКМОРЅТУХ]/g, ch => CYRILLIC[ch]))
     .split('\n')
     .map(line => line.trim())
     .filter(Boolean);
@@ -109,9 +107,10 @@ const LONE_CODE = /^(?:[A-Z]|[A-Z]\s?[.,]\s?\d{1,2}(?:[.,]\d)?)\.?:?$/;
  * și apoi valorile („P.1 / F.1 / 2287 / 3500"), nu se știe care e a cui: mai bine nimic decât greșit.
  */
 function valueOf(sources: string[][], code: string, value: string, label = ''): string[] | null {
-  // Un tab desparte coloanele: ce e după el nu e lipit de cod, deci poate fi al altei rubrici.
+  // Un tab desparte coloanele: ce e după el nu e lipit de cod, deci poate fi al altei rubrici. Doar după
+  // eticheta scrisă întreagă (pe CIV), valoarea e în coloana următoare.
   const gap = '[^\\S\\t]*';
-  const head = `(?:${code})\\.?${gap}:?${gap}${label ? `(?:${label})?` : ''}`;
+  const head = `(?:${code})\\.?${gap}:?${gap}${label ? `(?:(?:${label})\\t?)?` : ''}`;
   const inline = new RegExp(`(?:^|[\\s|])${head}${gap}(?:${value})`);
   for (const lines of sources) {
     for (const line of lines) {
@@ -158,9 +157,8 @@ export function readCertificateCodes(...texts: string[]): CertificateCodes {
   const sources = texts.filter(Boolean).map(cleanLines);
   const all = sources.map(lines => lines.join('\n')).join('\n');
 
-  const platePattern = `(${COUNTIES})[\\s-]?(\\d{2,3})[\\s-]?([A-Z]{3})(?![A-Z0-9])`;
   // Numărul e tipărit și pe anexă: ajută când rubrica A e citită greșit („CI-10-ABC").
-  const plate = valueOf(sources, 'A', platePattern) ?? all.match(new RegExp(`\\b${platePattern}`));
+  const plate = plateFrom(valueOf(sources, 'A', PLATE)) ?? extractPlateNumber(all);
   const categoryCode = '(M[1-3Il]|N[1-3Il]|O[1-4]|L[1-7]e)(?![A-Za-z0-9])';
   const category =
     valueOf(sources, 'J', `[^\\t|]*?(?:^|\\b)${categoryCode}`, 'Categoria[^:\\t]*:?')?.[1] ??
@@ -170,13 +168,13 @@ export function readCertificateCodes(...texts: string[]): CertificateCodes {
     )?.[1];
   const seats = valueOf(sources, numbered('S', 1), '(\\d{1,2})(?!\\d)', 'Num[^\\d\\t]{0,40}');
   const civ =
-    valueOf(sources, 'Y', '([A-Z0])\\s?(\\d{6,7})(?!\\d)') ??
+    valueOf(sources, 'Y', '([A-Z0])\\s?([\\dIlO]{6,7})(?![A-Za-z0-9])') ??
     all.match(/\b(?:seria(?:\s+(?:CIV|c[aă]r[tț]ii))?|CIV)\s*:?\s*([A-Z])\s?(\d{6,7})(?!\d)/i);
   const approval = all.match(/\b(e\s?[0-9l]{1,2}\*[0-9A-Z/]+\*[0-9A-Z]+(?:\*[0-9A-Z]+)?)/i)?.[1];
   const year = all.match(/An(?:ul)?\s+(?:de\s+)?fabrica\S*\s*:?\s*((?:19[5-9]|20\d)\d)\b/i)?.[1];
 
   const codes: CertificateCodes = {
-    plate: plate ? `${plate[1]}-${plate[2]}-${plate[3]}` : undefined,
+    plate,
     firstRegistration: dateIn(valueOf(sources, 'B', DATE, 'Data[^\\d\\t]{0,60}')),
     // OCR-ul pierde des litera I de lângă dată; fără ea, data nu se atribuie nimănui.
     registeredOn: dateIn(valueOf(sources, 'I', DATE)),
@@ -203,10 +201,9 @@ export function readCertificateCodes(...texts: string[]): CertificateCodes {
       100,
       60000
     ),
-    serviceMass: numberIn(
-      valueOf(sources, 'G', '(\\d{3,5})(?!\\d)', 'Mas[^\\d\\t]{0,60}'),
-      100,
-      60000
+    serviceMass: largest(
+      numberIn(valueOf(sources, 'G', '(\\d{3,5})(?!\\d)', 'Mas[^\\d\\t]{0,60}'), 100, 60000),
+      numberIn(all.match(/MASA PROPRIE[^\d\n]{0,20}(\d{3,5})(?!\d)/i), 100, 60000)
     ),
     category: category?.replace(/[Il]$/, '1'),
     approval: approval?.replace(/\s/g, '').replace(/^el/i, 'e1'),
@@ -229,7 +226,8 @@ export function readCertificateCodes(...texts: string[]): CertificateCodes {
       valueOf(
         sources,
         numbered('P', 3),
-        `([A-ZĂÂÎȘȚŞŢ][A-ZĂÂÎȘȚŞŢ+\\/ -]{2,30}?)${NEXT_CODE}`,
+        // Rubrica Q, goală, e lipită de combustibil: „MOTORINA a".
+        `([A-ZĂÂÎȘȚŞŢ][A-ZĂÂÎȘȚŞŢ+\\/ -]{2,30}?)(?:${NEXT_CODE}|(?=\\s+[a-zO0](?:\\s|$)))`,
         '(?:Combustibil|Tip[^\\t:]{0,40})\\s*:?'
       )
     ),
@@ -242,9 +240,12 @@ export function readCertificateCodes(...texts: string[]): CertificateCodes {
       )
     ),
     seats: numberIn(seats, 1, 99),
-    civSeries: civ ? `${civ[1].toUpperCase().replace('0', 'O')}${civ[2]}` : undefined,
+    civSeries: civ
+      ? `${civ[1].toUpperCase().replace('0', 'O')}${civ[2].replace(/[Il]/g, '1').replace(/O/g, '0')}`
+      : undefined,
     year,
   };
+  codes.firstRegistration ??= oldestDate(texts, codes.issuedOn ?? codes.registeredOn);
   // Prima înmatriculare nu poate fi după cea curentă sau după emiterea talonului.
   const later = codes.registeredOn ?? codes.issuedOn;
   if (codes.firstRegistration && later && codes.firstRegistration > later) {
@@ -253,6 +254,51 @@ export function readCertificateCodes(...texts: string[]): CertificateCodes {
   return Object.fromEntries(
     Object.entries(codes).filter(([, v]) => v !== undefined)
   ) as CertificateCodes;
+}
+
+function largest(...values: (string | undefined)[]): string | undefined {
+  const known = values.filter((v): v is string => !!v).map(Number);
+  return known.length > 0 ? String(Math.max(...known)) : undefined;
+}
+
+/**
+ * B, când OCR-ul a despărțit data de literă: până la emiterea talonului sunt tipărite exact trei date
+ * (B, I și I.1), iar B e cea mai veche. Cu mai puține citite, nu se știe care lipsește.
+ */
+function oldestDate(texts: string[], issuedOn: string | undefined): string | undefined {
+  if (!issuedOn) return undefined;
+  for (const page of texts.flatMap(text => (text ?? '').split(/^-{3,}$/m))) {
+    const printed = [...joinDates(page).matchAll(new RegExp(`(?<!\\d)${DATE}(?!\\d)`, 'g'))]
+      .map(m => toIso(m[1], m[2], m[3]))
+      .filter((iso): iso is string => !!iso && iso <= issuedOn)
+      .sort();
+    if (printed.length === 3) return printed[0];
+  }
+  return undefined;
+}
+
+/** Rubrici care, împreună, apar doar pe talon și pe CIV; pragul lasă loc pentru două citiri greșite. */
+const RUBRICS: (keyof CertificateCodes)[] = [
+  'brand',
+  'model',
+  'maxMass',
+  'category',
+  'approval',
+  'engineCc',
+  'powerKw',
+  'fuel',
+  'color',
+  'seats',
+];
+const MIN_RUBRICS = 5;
+
+/** Talon sau CIV, după rubricile tipărite. Titlul nu ajunge: apare și pe alte acte ale mașinii. */
+export function certificateType(text: string): 'talon' | 'carte_auto' | null {
+  const codes = readCertificateCodes(text);
+  if (RUBRICS.filter(key => codes[key]).length < MIN_RUBRICS) return null;
+  return /cart(?:e|ea) de identitate a vehiculului/i.test(foldDiacritics(text))
+    ? 'carte_auto'
+    : 'talon';
 }
 
 export function isVehicleCertificate(type: DocumentType | string): boolean {
@@ -273,6 +319,19 @@ function capitalized(value: string): string {
   return value.charAt(0) + value.slice(1).toLowerCase();
 }
 
+/**
+ * Talonul nu are anul fabricației: cel mai apropiat e anul primei înmatriculări, ca pe asigra.ro. Un an
+ * de după ea nu e al mașinii (ex. fișa veche, tipărită în PDF-ul exportat din Dosar).
+ */
+function yearOfConstruction(
+  type: DocumentType | string,
+  codes: CertificateCodes
+): string | undefined {
+  const registered = codes.firstRegistration?.slice(0, 4);
+  if (codes.year && (!registered || codes.year <= registered)) return codes.year;
+  return type === 'talon' ? registered : undefined;
+}
+
 /** Rubricile citite → cheile din `types/documentFields.ts`. */
 function toFields(type: DocumentType | string, codes: CertificateCodes): Record<string, string> {
   const fuelKey = codes.fuel?.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -283,9 +342,7 @@ function toFields(type: DocumentType | string, codes: CertificateCodes): Record<
     model: codes.model,
     vin: codes.vin,
     category: codes.category,
-    // Talonul nu are anul fabricației: cel mai apropiat e anul primei înmatriculări, ca pe asigra.ro.
-    an_fabricatie:
-      codes.year ?? (type === 'talon' ? codes.firstRegistration?.slice(0, 4) : undefined),
+    an_fabricatie: yearOfConstruction(type, codes),
     data_prima_inmatriculare: codes.firstRegistration && isoToRo(codes.firstRegistration),
     combustibil: fuelKey && (FUEL_NAMES[fuelKey] ?? codes.fuel),
     cilindree_cm3: codes.engineCc,
@@ -332,6 +389,8 @@ export function reconcileCertificateFields(
   aiFields: Record<string, string>
 ): Record<string, string> {
   const ai = { ...aiFields };
+  // Anul fabricației nu e tipărit pe talon: ce întoarce AI-ul e ghicit (sau copiat din exemplu).
+  if (type === 'talon') delete ai.an_fabricatie;
   if (isServiceMass(ai.masa_max_kg, codes)) delete ai.masa_max_kg;
   if (ai.vin) ai.vin = repairVin(ai.vin);
   if (ai.serie_civ) {
@@ -344,12 +403,38 @@ export function reconcileCertificateFields(
     if (date && !other) ai.data_prima_inmatriculare = date;
     else delete ai.data_prima_inmatriculare;
   }
-  return { ...ai, ...toFields(type, codes) };
+  const read = toFields(type, codes);
+  const year = type === 'talon' && ai.data_prima_inmatriculare?.slice(-4);
+  return { ...ai, ...(year ? { an_fabricatie: year } : {}), ...read };
+}
+
+/**
+ * Valorile din fișă care nu pot fi adevărate, după ce e tipărit pe act: o serie de șasiu cu I, O sau Q,
+ * masa proprie trecută drept masă maximă, un an de fabricație de după prima înmatriculare.
+ */
+export function impossibleFields(
+  type: DocumentType | string,
+  stored: Record<string, string> | undefined,
+  ocrText: string | undefined
+): string[] {
+  if (!isVehicleCertificate(type) || !stored) return [];
+  const codes = readCertificateCodes(ocrText ?? '');
+  const registered = codes.firstRegistration?.slice(0, 4);
+  const year = stored.an_fabricatie?.trim();
+  return [
+    ...(codes.vin && vinProblem(stored.vin) ? ['vin'] : []),
+    ...(codes.maxMass &&
+    stored.masa_max_kg !== codes.maxMass &&
+    isServiceMass(stored.masa_max_kg, codes)
+      ? ['masa_max_kg']
+      : []),
+    ...(year && registered && year > registered ? ['an_fabricatie'] : []),
+  ];
 }
 
 /**
  * Un document deja salvat: rămâne ce e în fișă (poate corectat de om), iar golurile se completează din
- * textul citit atunci. Singura valoare înlocuită e masa în serviciu trecută drept masă maximă.
+ * textul citit atunci. Se înlocuiesc doar valorile imposibile.
  */
 export function completeCertificateFields(
   type: DocumentType | string,
@@ -357,14 +442,9 @@ export function completeCertificateFields(
   ocrText: string | undefined
 ): Record<string, string> {
   if (!isVehicleCertificate(type) || !ocrText) return stored ?? {};
-  const codes = readCertificateCodes(ocrText);
-  const kept = Object.fromEntries(Object.entries(stored ?? {}).filter(([, v]) => v?.trim()));
-  if (
-    codes.maxMass &&
-    kept.masa_max_kg !== codes.maxMass &&
-    isServiceMass(kept.masa_max_kg, codes)
-  ) {
-    delete kept.masa_max_kg;
-  }
-  return { ...toFields(type, codes), ...kept };
+  const wrong = impossibleFields(type, stored, ocrText);
+  const kept = Object.fromEntries(
+    Object.entries(stored ?? {}).filter(([key, v]) => v?.trim() && !wrong.includes(key))
+  );
+  return { ...certificateFields(type, ocrText), ...kept };
 }

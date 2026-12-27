@@ -37,7 +37,8 @@ export const DOC_TYPE_AI_REGISTRY: Partial<Record<DocumentType, AiTypeEntry>> = 
     description: 'Certificatul de înmatriculare al unui vehicul (talon).',
     distinguishingMarks: [
       'Câmpuri A, B, C, D, E, F (caroserie, motor, masă)',
-      'Tabel ITP cu ștampile',
+      'Titlul „ANEXA LA CERTIFICATUL DE ÎNMATRICULARE"',
+      'Tabelul „INSPECȚII TEHNICE PERIODICE", cu ștampile: e parte din talon, NU îl face document „itp"',
       'Numărul de înmatriculare în format „B 123 ABC"',
     ],
   },
@@ -72,7 +73,13 @@ export const DOC_TYPE_AI_REGISTRY: Partial<Record<DocumentType, AiTypeEntry>> = 
   itp: {
     label: DOCUMENT_TYPE_LABELS.itp,
     aliases: ['ITP', 'inspecție tehnică periodică', 'verificare tehnică'],
-    description: 'Certificat de inspecție tehnică periodică pentru vehicul (separat de talon).',
+    description:
+      'Raportul unei singure inspecții tehnice periodice, dat de stația ITP (separat de talon).',
+    distinguishingMarks: [
+      'Titlul „RAPORT DE INSPECȚIE TEHNICĂ"',
+      'Rezultatul ADMIS / RESPINS și kilometrajul',
+      'NEGATIV: dacă are câmpurile codificate D.1, F.1, P.1 sau „Numărul certificatului", e „talon", chiar dacă scrie „INSPECȚII TEHNICE PERIODICE"',
+    ],
   },
   vigneta: {
     label: DOCUMENT_TYPE_LABELS.vigneta,
