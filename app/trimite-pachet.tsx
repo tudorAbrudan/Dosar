@@ -15,7 +15,7 @@ import { SurfaceCard } from '@/components/ui/SurfaceCard';
 import { useEntities } from '@/hooks/useEntities';
 import { buildEntityPackage, sharePackageFile } from '@/services/entityPackage';
 import { generatePackageCode } from '@/services/entityPackageFormat';
-import { dark, light, primary } from '@/theme/colors';
+import { dark, light, primary, onPrimary } from '@/theme/colors';
 import type { EntityType } from '@/types';
 
 export default function TrimitePachetScreen() {
@@ -87,6 +87,7 @@ export default function TrimitePachetScreen() {
             onValueChange={setProtected}
             disabled={sending}
             trackColor={{ false: palette.border, true: primary }}
+            thumbColor={onPrimary}
             accessibilityLabel="Protejează cu cod"
           />
         </View>

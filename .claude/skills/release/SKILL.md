@@ -43,7 +43,7 @@ Spune-i userului:
 2. În Organizer, verifică că apare **<X.Y.Z> (<N>)** — dacă apare versiunea veche, Info.plist nu s-a actualizat (rulează `node scripts/bump-version.js --check`).
 3. Distribute → App Store Connect.
 
-4. Android, din același commit: `cd android && ./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab` → Play Console, aceeași versiune. Cele două magazine aprobă la momente diferite; versiunea trimisă trebuie să fie aceeași. Nu publica doar pe o platformă fără să-i spui userului.
+4. Android, din același commit: `cd android && ./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab` → Play Console, aceeași versiune. Cere cheia de semnare în `~/.gradle/gradle.properties` (vezi `scripts/with-android-signing.js`); fără ea bundle-ul e semnat cu cheia de test și Play îl refuză. Cele două magazine aprobă la momente diferite; versiunea trimisă trebuie să fie aceeași. Nu publica doar pe o platformă fără să-i spui userului.
 
 Workflow-ul acceptat e direct-to-live (fără gate TestFlight) cât timp feature-urile noi n-au useri externi reali — nu recomanda TestFlight-first implicit.
 

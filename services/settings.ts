@@ -14,6 +14,8 @@ const KEY_CLOUD_IGNORED_UPLOADED_AT = 'cloud_ignored_uploaded_at';
 const KEY_CLOUD_SNAPSHOT_FREQUENCY = 'cloud_snapshot_frequency';
 const KEY_CLOUD_SNAPSHOT_RETENTION = 'cloud_snapshot_retention';
 const KEY_CLOUD_ENCRYPTION_ENABLED = 'cloud_encryption_enabled';
+const KEY_CLOUD_FOLDER_ID = 'cloud_folder_id';
+const KEY_GOOGLE_DRIVE_ACCOUNT = 'google_drive_account';
 const KEY_SHARING_BETA_ENABLED = 'sharing_beta_enabled';
 
 const VALID_FREQUENCIES: readonly SnapshotFrequency[] = [
@@ -52,6 +54,25 @@ export async function getCloudBackupEnabled(): Promise<boolean> {
 
 export async function setCloudBackupEnabled(enabled: boolean): Promise<void> {
   await AsyncStorage.setItem(KEY_CLOUD_BACKUP_ENABLED, enabled ? 'true' : 'false');
+}
+
+/** Adresa contului Google în care se face backup-ul (Android); null = neconectat. */
+export async function getGoogleDriveAccount(): Promise<string | null> {
+  return AsyncStorage.getItem(KEY_GOOGLE_DRIVE_ACCOUNT);
+}
+
+export async function setGoogleDriveAccount(email: string | null): Promise<void> {
+  if (email) await AsyncStorage.setItem(KEY_GOOGLE_DRIVE_ACCOUNT, email);
+  else await AsyncStorage.removeItem(KEY_GOOGLE_DRIVE_ACCOUNT);
+}
+
+/** Folderul din Drive în care au ajuns fișierele marcate ca urcate (Android). */
+export async function getCloudFolderId(): Promise<string | null> {
+  return AsyncStorage.getItem(KEY_CLOUD_FOLDER_ID);
+}
+
+export async function setCloudFolderId(id: string): Promise<void> {
+  await AsyncStorage.setItem(KEY_CLOUD_FOLDER_ID, id);
 }
 
 /** Feature flag Beta: partajare entități între conturi (CloudKit). Off by default. */

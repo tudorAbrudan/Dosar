@@ -4,11 +4,17 @@
  *
  * Extras din `app/cloud-backup.tsx`.
  */
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '@/constants/Colors';
+import { CLOUD_NAME, FEATURES } from '@/constants/platformFeatures';
 import { statusColors } from '@/theme/colors';
+
+/** Ecranul cu spațiul ocupat: pagina Google pe Android, Setările telefonului pe iOS. */
+const STORAGE_URL = FEATURES.googleDrive
+  ? 'https://one.google.com/storage'
+  : 'App-Prefs:APPLE_ACCOUNT&path=ICLOUD_SERVICE/STORAGE_USAGE';
 
 interface QuotaExceededBannerProps {
   scheme: 'light' | 'dark';
@@ -26,28 +32,24 @@ export function QuotaExceededBanner({ scheme }: QuotaExceededBannerProps) {
       <View style={styles.header}>
         <Ionicons name="cloud-offline" size={20} color={statusColors.critical} />
         <Text style={[styles.title, { color: statusColors.critical }]}>
-          iCloud-ul tău este plin
+          {CLOUD_NAME}-ul tău este plin
         </Text>
       </View>
       <Text style={[styles.body, { color: C.text }]}>
-        Backup-ul nu a putut fi finalizat fiindcă nu mai e spațiu liber în contul tău iCloud.
-        Eliberează spațiu sau extinde planul iCloud, apoi încearcă din nou.
+        Backup-ul nu a putut fi finalizat fiindcă nu mai e spațiu liber în contul tău {CLOUD_NAME}.
+        Eliberează spațiu sau extinde planul, apoi încearcă din nou.
       </Text>
-      {Platform.OS === 'ios' && (
-        <Pressable
-          onPress={() => {
-            void Linking.openURL('App-Prefs:APPLE_ACCOUNT&path=ICLOUD_SERVICE/STORAGE_USAGE');
-          }}
-          style={({ pressed }) => [
-            styles.cta,
-            { borderColor: statusColors.critical, opacity: pressed ? 0.7 : 1 },
-          ]}
-        >
-          <Text style={[styles.ctaText, { color: statusColors.critical }]}>
-            Deschide setări iCloud
-          </Text>
-        </Pressable>
-      )}
+      <Pressable
+        onPress={() => void Linking.openURL(STORAGE_URL)}
+        style={({ pressed }) => [
+          styles.cta,
+          { borderColor: statusColors.critical, opacity: pressed ? 0.7 : 1 },
+        ]}
+      >
+        <Text style={[styles.ctaText, { color: statusColors.critical }]}>
+          {FEATURES.googleDrive ? 'Vezi spațiul din contul Google' : 'Deschide setări iCloud'}
+        </Text>
+      </Pressable>
     </View>
   );
 }

@@ -277,18 +277,28 @@ Pentru task-urile cu prag pe luni, utilizatorul poate activa toggle-ul „Adaug�
 **Confirmări:** după „Șterge și la ei" sau o oprire, partajarea rămâne deschisă până confirmă toți cei care o aveau (confirmă = deschid aplicația și apasă OK pe mesaj), cel mult 30 de zile, apoi se închide singură. Între timp apare în Partajare la „Se șterg la ceilalți" sau „Partajări oprite", cu cine a confirmat și cine nu încă, plus „Oprește acum". Cine n-a confirmat până la închidere își păstrează copia, fără mesaj. Cine intră pe link după oprire nu mai primește entitatea.`,
   },
   {
-    title: `Backup automat în iCloud`,
-    keywords: ['backup', 'icloud', 'restaur', 'salvez', 'copie', 'sincroniz', 'export'],
-    body: `Aplicația poate salva automat copii ale documentelor în iCloud Drive-ul personal al utilizatorului (folderul „Dosar" vizibil și în Files app). Datele sunt în iCloud-ul lui, nu trec printr-un server al nostru.
+    title: `Backup automat în iCloud sau Google Drive`,
+    keywords: [
+      'backup',
+      'icloud',
+      'google',
+      'drive',
+      'restaur',
+      'salvez',
+      'copie',
+      'sincroniz',
+      'export',
+    ],
+    body: `Aplicația poate salva automat copii ale documentelor în contul personal al utilizatorului, în folderul „Dosar": iCloud Drive pe iPhone, Google Drive pe Android. Datele sunt în contul lui, nu trec printr-un server al nostru. Mai jos, „iCloud Backup" se numește pe Android „Google Drive Backup".
 
-- **Activare:** Setări → „iCloud Backup" → comutator „Backup automat iCloud", sau direct în Onboarding (pasul „Backup automat").
-- **Starea dintr-o privire:** în Setări → „Backup și restaurare", rândul „iCloud Backup" arată dacă backup-ul e activ (cu data ultimului backup de pe acest telefon), oprit sau blocat (iCloud inaccesibil, parolă de criptare necesară).
+- **Activare:** Setări → „iCloud Backup" → comutator „Backup automat iCloud", sau direct în Onboarding (pasul „Backup automat"). Pe Android se conectează întâi contul Google, din același ecran („Conectează contul Google"); aplicația vede în Drive doar fișierele create de ea. „Deconectează" oprește backup-ul, iar fișierele salvate rămân în Drive.
+- **Starea dintr-o privire:** în Setări → „Backup și restaurare", rândul „iCloud Backup" arată dacă backup-ul e activ (cu data ultimului backup de pe acest telefon), oprit sau blocat (iCloud inaccesibil sau cont Google neconectat, parolă de criptare necesară).
 - **Cum funcționează:** la salvarea unui document nou, fișierul e urcat imediat printr-o coadă cu retry. La trecerea aplicației în background, dacă au existat modificări, manifestul (DB) e urcat. Periodic (săptămânal default; configurabil zilnic / la 3 zile / săptămânal / lunar / off), se face un snapshot stamped și se aplică retenție (default 4 snapshots păstrate).
-- **Restore pe device nou:** instalează Dosar pe noul iPhone cu același Apple ID. La onboarding, app-ul detectează backup-ul existent și propune restaurarea. Toate documentele și fișierele revin în câteva minute. Dacă unele fișiere nu se pot descărca, aplicația spune câte și le aduce singură la următoarele deschideri, cât timp backup-ul automat e pornit.
-- **Detectare cross-device:** la deschiderea aplicației, dacă pe iCloud există un manifest mai nou decât cel local (modificat pe alt device), apare un banner pe Home: „Backup mai nou pe iCloud". Banner-ul poate fi închis (ignorat).
+- **Restore pe device nou:** instalează Dosar pe noul iPhone cu același Apple ID, respectiv pe noul Android și conectează același cont Google. La onboarding, app-ul detectează backup-ul existent și propune restaurarea. Toate documentele și fișierele revin în câteva minute. Dacă unele fișiere nu se pot descărca, aplicația spune câte și le aduce singură la următoarele deschideri, cât timp backup-ul automat e pornit.
+- **Detectare cross-device:** la deschiderea aplicației, dacă în iCloud / Google Drive există un manifest mai nou decât cel local (modificat pe alt device), apare un banner pe Home: „Backup mai nou în iCloud" (sau „în Google Drive"). Banner-ul poate fi închis (ignorat).
 - **Criptare opțională cu parolă:** din Setări → „iCloud Backup" → secțiunea „Criptare backup". AES-256-GCM cu cheie derivată din parolă (PBKDF2). La activare, fișierele deja urcate se recriptează la următoarea sincronizare (pornește automat). Atenție: dacă parola se uită, backup-ul devine inutilizabil; nu există recuperare.
 - **Coexistă cu backup manual ZIP:** opțiunea de export ZIP din Setări (pentru Drive / oriunde) rămâne disponibilă în paralel cu backup-ul automat. Importul unui ZIP adaugă doar ce lipsește de pe telefon, nu schimbă ce există deja.
-- **Disponibilitate:** doar pe iOS cu iCloud Drive activ în Setări iOS și logat la Apple ID. Pe Android funcționează doar export ZIP manual.
+- **Disponibilitate:** pe iPhone, cu iCloud Drive activ în Setări iOS și logat la Apple ID; pe Android, cu un cont Google conectat în aplicație. Backup-ul din iCloud nu se vede pe Android și nici invers: între platforme se folosește fișierul ZIP.
 - **Schimbi iPhone-ul cu un Android (sau invers):** Setări → „Backup și restaurare" → „Copie manuală (fișier ZIP)" → „Exportă", muți fișierul pe telefonul nou, apoi „Importă" din același loc. Vin toate datele, inclusiv dosarele medicale; fișierul nu e criptat, deci păstrează-l în siguranță.`,
   },
   {
@@ -392,7 +402,7 @@ export function buildAppKnowledge(question?: string): string {
 **Tipuri de documente:**
 ${buildDocTypesList()}
 
-**Funcții:** scanner nativ multi-pagină + OCR on-device, notificări expirare, remindere în calendarul telefonului, backup automat în iCloud (doar pe iPhone) + export manual ZIP, blocare biometrică sau cu PIN, detecție automată duplicate, câmp „Notă privată" per document pentru date sensibile (CVV/PIN/parole) care NU ajunge niciodată la AI, reminder mentenanță vehicule (km sau timp) cu sincronizare calendar, secțiune „De completat" pe Home cu sugestii pentru date incomplete, primire fișiere din alte aplicații (din galerie, fișiere sau browser alegi „Distribuie” → Dosar și poza sau PDF-ul ajunge direct în ecranul Adaugă document).`;
+**Funcții:** scanner nativ multi-pagină + OCR on-device, notificări expirare, remindere în calendarul telefonului, backup automat în iCloud (iPhone) sau Google Drive (Android) + export manual ZIP, blocare biometrică sau cu PIN, detecție automată duplicate, câmp „Notă privată" per document pentru date sensibile (CVV/PIN/parole) care NU ajunge niciodată la AI, reminder mentenanță vehicule (km sau timp) cu sincronizare calendar, secțiune „De completat" pe Home cu sugestii pentru date incomplete, primire fișiere din alte aplicații (din galerie, fișiere sau browser alegi „Distribuie” → Dosar și poza sau PDF-ul ajunge direct în ecranul Adaugă document).`;
 
   const norm = (question ?? '')
     .toLowerCase()

@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { DOCUMENT_TYPE_LABELS } from '@/types';
 import type { DocumentType, VehicleMaintenanceTask } from '@/types';
 import { SITE_URL } from '@/constants/AppLinks';
+import { primary } from '@/theme/colors';
 import { getInsuranceOfferUrl } from './insuranceOffers';
 
 // expo-calendar necesită build nativ (expo prebuild + expo run:ios).
@@ -38,7 +39,23 @@ async function getDefaultCalendarId(): Promise<string | null> {
 
   // Android: conturile sunt „owner" pe calendarul propriu, de obicei Google.
   const google = calendars.find(c => c.accessLevel === 'owner' && c.allowsModifications);
-  return (google ?? calendars.find(c => c.allowsModifications))?.id ?? null;
+  const existing = google ?? calendars.find(c => c.allowsModifications);
+  return existing?.id ?? createLocalCalendar();
+}
+
+/** Fără cont Google, un Android nu are niciun calendar: îl facem noi, doar pe telefon. */
+async function createLocalCalendar(): Promise<string> {
+  return CalendarModule.createCalendarAsync({
+    title: 'Dosar',
+    name: 'dosar',
+    color: primary,
+    entityType: CalendarModule.EntityTypes.EVENT,
+    source: { isLocalAccount: true, name: 'Dosar', type: 'LOCAL' },
+    ownerAccount: 'Dosar',
+    accessLevel: CalendarModule.CalendarAccessLevel.OWNER,
+    isVisible: true,
+    isSynced: true,
+  });
 }
 
 export interface CalendarEventOptions {

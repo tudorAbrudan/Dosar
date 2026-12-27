@@ -4,6 +4,7 @@ Cronologic, descrescător. Front-matter pe fiecare fișier: `date`, `tags`, `tri
 
 | Data | Subiect | Tags |
 |---|---|---|
+| 2026-12-27 | [Compilează pe Android nu înseamnă că merge](2026-12-27-android-first-run.md) | android, keyboard, layout, modal, calendar, notifications, share-intent, testing, regression |
 | 2026-12-25 | [„Nu mai e credit” era de fapt un model retras](2026-12-25-retired-ai-model.md) | ai, mistral, proxy, model, errors, byok, regression |
 | 2026-12-25 | [Ce trece de teste, dar nu de telefon: blocare, zile, sume, ștergere](2026-12-25-lock-dates-amounts.md) | app-lock, modal, date, timezone, ocr, filesystem, android, testing |
 | 2026-12-25 | [O copie rămasă în urmă nu e o editare; „nu pot citi” nu e „nu există”](2026-12-25-data-loss-review.md) | sharing, cloudkit, backup, restore, sqlite, transaction, data-loss, testing |

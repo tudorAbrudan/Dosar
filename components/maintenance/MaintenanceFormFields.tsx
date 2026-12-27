@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Text } from '@/components/Themed';
 import Colors from '@/constants/Colors';
-import { primary } from '@/theme/colors';
+import { primary, onPrimary } from '@/theme/colors';
 import { MAINTENANCE_PRESETS } from '@/services/maintenancePresets';
 import type { MaintenancePreset, MaintenancePresetKey } from '@/types';
 
@@ -189,6 +189,7 @@ export function MaintenanceFormFields({
             value={form.addToCalendar}
             onValueChange={v => onChange(f => ({ ...f, addToCalendar: v }))}
             trackColor={{ false: C.border, true: primary }}
+            thumbColor={onPrimary}
           />
         </View>
       ) : null}

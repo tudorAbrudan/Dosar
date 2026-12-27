@@ -12,6 +12,7 @@ import {
   CloudQuotaError,
   type BackupProgress,
 } from '@/services/cloudSync';
+import { FEATURES } from '@/constants/platformFeatures';
 import { runBackupNow, type BackupNowResult } from '@/services/cloud/backupNow';
 import { isAvailable } from '@/services/cloudStorage';
 import {
@@ -23,6 +24,7 @@ import {
 } from '@/services/settings';
 import { isSessionUnlocked } from '@/services/cloudCrypto';
 import { deriveCloudStatus } from '@/services/cloud/status';
+import { on } from '@/services/events';
 import { isImportInProgress } from '@/services/importState';
 import type { CloudStatus } from '@/types';
 
@@ -75,6 +77,23 @@ const INITIAL: State = {
   backupProgress: null,
 };
 
+let syncing: Promise<void> | null = null;
+
+/**
+ * Ce rulează când aplicația e pe ecran: coada de fișiere și, pe Android, manifestul. Android
+ * îngheață aplicația la câteva secunde după ieșire, deci urcarea manifestului în Drive de acolo
+ * poate rămâne la jumătate; fără schimbări, a doua încercare nu urcă nimic.
+ */
+function syncWhileOpen(): Promise<void> {
+  syncing ??= (async () => {
+    await processQueue();
+    if (FEATURES.googleDrive) await uploadManifestIfChanged();
+  })().finally(() => {
+    syncing = null;
+  });
+  return syncing;
+}
+
 /** Interval poll cât status === 'uploading'. La 3s e suficient ca UI-ul să
  * reflecte progresul fără să încarce DB-ul cu queries. */
 const UPLOADING_POLL_MS = 3000;
@@ -84,7 +103,7 @@ const UPLOADING_POLL_MS = 3000;
  * leagă tranzițiile `AppState` la operațiile cloudSync potrivite:
  *
  * - `background` → `uploadManifestIfChanged` + `maybeSnapshot` (best-effort, înghite erorile).
- * - `active` → `processQueue` apoi `refresh()` ca să reflecte ultimele schimbări.
+ * - `active` → `processQueue` (pe Android și manifestul), apoi `refresh()` ca să reflecte ultimele schimbări.
  *
  * În timp ce un import / restore e în curs (`isImportInProgress() === true`)
  * tot handler-ul `AppState` e bypass-uit ca să nu apară race condition pe DB.
@@ -175,9 +194,9 @@ export function useCloudBackup() {
         }
       } else if (s === 'active') {
         try {
-          await processQueue();
+          await syncWhileOpen();
         } catch (e) {
-          console.warn('[useCloudBackup] processQueue failed:', e instanceof Error ? e.message : e);
+          console.warn('[useCloudBackup] sync failed:', e instanceof Error ? e.message : e);
           if (e instanceof CloudQuotaError && mountedRef.current) {
             setState(st => ({ ...st, quotaExceeded: true, error: e.message, status: 'error' }));
           }
@@ -190,11 +209,15 @@ export function useCloudBackup() {
 
   useEffect(() => {
     mountedRef.current = true;
+    // Android: aplicația poate fi oprită de tot înainte să termine backup-ul din fundal.
+    if (FEATURES.googleDrive) void onAppStateChange('active');
     void refresh();
     const sub = AppState.addEventListener('change', onAppStateChange);
+    const off = on('cloud:account', () => void refresh());
     return () => {
       mountedRef.current = false;
       sub.remove();
+      off();
     };
   }, [refresh, onAppStateChange]);
 

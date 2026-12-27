@@ -142,10 +142,10 @@ const FEATURES = [
   {
     id: 'backup',
     icon: '☁️',
-    title: 'Backup automat în iCloud',
-    desc: 'Datele și fișierele se salvează singure în iCloud-ul tău, cu istoric de versiuni și criptare opțională cu parolă. Reinstalezi aplicația sau treci pe un telefon nou și îți recuperezi tot. Separat, poți exporta oricând manual o arhivă .zip pe care o ții unde vrei.',
-    readmeBullet: 'Backup automat în iCloud (versiuni, criptare opțională) + export manual .zip',
-    chatbot: 'backup automat iCloud + export manual ZIP',
+    title: 'Backup automat în iCloud sau Google Drive',
+    desc: 'Datele și fișierele se salvează singure în contul tău, iCloud pe iPhone și Google Drive pe Android, cu istoric de versiuni și criptare opțională cu parolă. Reinstalezi aplicația sau treci pe un telefon nou și îți recuperezi tot. Separat, poți exporta oricând manual o arhivă .zip pe care o ții unde vrei.',
+    readmeBullet: 'Backup automat în iCloud / Google Drive (versiuni, criptare opțională) + export manual .zip',
+    chatbot: 'backup automat iCloud / Google Drive + export manual ZIP',
   },
   {
     id: 'sharing',

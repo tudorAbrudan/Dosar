@@ -2,12 +2,18 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { CloudStorage, CloudStorageProvider, CloudStorageScope } from 'react-native-cloud-storage';
 
 import { FEATURES } from '@/constants/platformFeatures';
+import { isDriveConnected } from './googleDrive/auth';
+import * as drive from './googleDrive/storage';
 
 /**
- * Wrapper peste `react-native-cloud-storage` pentru iCloud Documents.
+ * Cloudul în care se face backup-ul: iCloud Documents pe iOS (prin
+ * `react-native-cloud-storage`), Google Drive pe Android (`services/googleDrive/`).
  *
- * Toate căile sunt relative la containerul iCloud Documents al aplicației
- * (apelantul include prefixul de folder dorit, ex. `Dosar/...`).
+ * Toate căile sunt relative la containerul iCloud Documents al aplicației, respectiv la
+ * rădăcina Drive-ului (apelantul include prefixul de folder dorit, ex. `Dosar/...`).
+ *
+ * `exists`, `listDir`, `fileSize` și `deleteFile` aruncă dacă nu pot afla răspunsul: „nu pot
+ * citi” luat drept „nu există” a dus la un backup bun suprascris.
  *
  * Suportă encoding `utf8` (text/JSON) și `base64` (binare). Biblioteca nativă
  * acceptă doar string-uri UTF-8 prin `readFile`/`writeFile`, deci pentru base64
@@ -42,7 +48,7 @@ function uriToNativePath(uri: string): string {
 }
 
 export async function isAvailable(): Promise<boolean> {
-  if (!FEATURES.cloudBackup) return false;
+  if (FEATURES.googleDrive) return isDriveConnected();
   try {
     return await storage().isCloudAvailable();
   } catch {
@@ -50,70 +56,73 @@ export async function isAvailable(): Promise<boolean> {
   }
 }
 
+/** Rulează cu un fișier temporar local, șters la final. */
+async function withTemp<T>(run: (uri: string) => Promise<T>): Promise<T> {
+  const tmp = tempUri();
+  try {
+    return await run(tmp);
+  } finally {
+    await FileSystem.deleteAsync(tmp, { idempotent: true });
+  }
+}
+
+const encodingOf = (encoding: 'utf8' | 'base64') =>
+  encoding === 'utf8' ? FileSystem.EncodingType.UTF8 : FileSystem.EncodingType.Base64;
+
 export async function writeFile(
   remotePath: string,
   data: string,
   encoding: 'utf8' | 'base64' = 'utf8'
 ): Promise<void> {
+  if (FEATURES.googleDrive) {
+    await withTemp(async tmp => {
+      await FileSystem.writeAsStringAsync(tmp, data, { encoding: encodingOf(encoding) });
+      await drive.upload(remotePath, tmp);
+    });
+    return;
+  }
   await ensureParentDir(remotePath);
   if (encoding === 'utf8') {
     await storage().writeFile(remotePath, data);
     return;
   }
-  const tmp = tempUri();
-  try {
-    await FileSystem.writeAsStringAsync(tmp, data, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+  await withTemp(async tmp => {
+    await FileSystem.writeAsStringAsync(tmp, data, { encoding: encodingOf(encoding) });
     await storage().uploadFile(remotePath, uriToNativePath(tmp), {
       mimeType: 'application/octet-stream',
     });
-  } finally {
-    await FileSystem.deleteAsync(tmp, { idempotent: true });
-  }
+  });
 }
 
 export async function readFile(
   remotePath: string,
   encoding: 'utf8' | 'base64' = 'utf8'
 ): Promise<string> {
-  if (encoding === 'utf8') {
-    return await storage().readFile(remotePath);
-  }
-  const tmp = tempUri();
-  try {
-    await storage().downloadFile(remotePath, uriToNativePath(tmp));
-    return await FileSystem.readAsStringAsync(tmp, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-  } finally {
-    await FileSystem.deleteAsync(tmp, { idempotent: true });
-  }
+  if (!FEATURES.googleDrive && encoding === 'utf8') return storage().readFile(remotePath);
+  return withTemp(async tmp => {
+    if (FEATURES.googleDrive) await drive.download(remotePath, tmp);
+    else await storage().downloadFile(remotePath, uriToNativePath(tmp));
+    return FileSystem.readAsStringAsync(tmp, { encoding: encodingOf(encoding) });
+  });
 }
 
 export async function exists(remotePath: string): Promise<boolean> {
-  try {
-    return await storage().exists(remotePath);
-  } catch {
-    return false;
-  }
+  return FEATURES.googleDrive ? drive.exists(remotePath) : storage().exists(remotePath);
 }
 
 export async function deleteFile(remotePath: string): Promise<void> {
+  if (FEATURES.googleDrive) return drive.deleteFile(remotePath);
   if (!(await exists(remotePath))) return;
   await storage().unlink(remotePath);
 }
 
 export async function listDir(remotePath: string): Promise<string[]> {
-  try {
-    if (!(await storage().exists(remotePath))) return [];
-    return await storage().readdir(remotePath);
-  } catch {
-    return [];
-  }
+  if (FEATURES.googleDrive) return drive.listDir(remotePath);
+  if (!(await exists(remotePath))) return [];
+  return storage().readdir(remotePath);
 }
 
-export async function ensureParentDir(remotePath: string): Promise<void> {
+async function ensureParentDir(remotePath: string): Promise<void> {
   // Precondiție: cale relativă, fără `/` la început. Normalizăm trailing `/`
   // ca să nu confundăm directorul însuși cu „părintele unui fișier".
   const normalized = remotePath.endsWith('/') ? remotePath.slice(0, -1) : remotePath;
@@ -131,10 +140,15 @@ export async function ensureParentDir(remotePath: string): Promise<void> {
 }
 
 export async function fileSize(remotePath: string): Promise<number> {
-  try {
-    const stat = await storage().stat(remotePath);
-    return stat.size ?? 0;
-  } catch {
-    return 0;
-  }
+  if (FEATURES.googleDrive) return drive.fileSize(remotePath);
+  const stat = await storage().stat(remotePath);
+  return stat.size ?? 0;
+}
+
+/**
+ * ID-ul folderului de backup din Drive; null pe iCloud, unde containerul e mereu același.
+ * Alt ID decât data trecută = alt cont sau folder șters: fișierele „urcate” nu mai sunt acolo.
+ */
+export async function rootFolderId(root: string): Promise<string | null> {
+  return FEATURES.googleDrive ? drive.rootFolderId(root) : null;
 }

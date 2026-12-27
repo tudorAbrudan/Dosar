@@ -9,6 +9,7 @@ import {
   AppState,
   Keyboard,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { BIOMETRIC_NAME } from '@/constants/platformFeatures';
 import type { PinCheck } from '@/services/appLockPin';
@@ -117,6 +118,8 @@ export default function AppLockScreen({
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior="padding">
+      {/* Ecranul e închis la culoare în ambele teme. */}
+      <StatusBar style="light" />
       <View style={styles.inner}>
         <Text style={styles.title}>{title}</Text>
         {biometricAvailable && (
@@ -133,7 +136,9 @@ export default function AppLockScreen({
         )}
         {onUnlockPin && (
           <View style={styles.pinSection}>
-            <Text style={styles.pinLabel}>sau introdu PIN-ul</Text>
+            <Text style={styles.pinLabel}>
+              {biometricAvailable ? 'sau introdu PIN-ul' : 'Introdu PIN-ul'}
+            </Text>
             <TextInput
               style={styles.pinInput}
               value={pin}

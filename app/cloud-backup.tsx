@@ -3,11 +3,15 @@ import { StyleSheet, ScrollView, View, Text, Alert, Modal } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useColorScheme } from '@/components/useColorScheme';
 import { light, dark } from '@/theme/colors';
+import { CLOUD_NAME, FEATURES } from '@/constants/platformFeatures';
 import { useCloudBackup } from '@/hooks/useCloudBackup';
+import { useGoogleDriveAccount } from '@/hooks/useGoogleDriveAccount';
 import {
   estimateRestoreSize,
   formatBytes,
+  getCloudState,
   markCloudBackupForReupload,
+  readCloudMetaForRestore,
   restoreFromCloud,
   unlockCloudBackupKey,
   type RestoreEstimate,
@@ -30,6 +34,8 @@ import {
 } from '@/services/cloudCrypto';
 import { describeIncompleteRestore } from '@/services/cloud/restoreMessage';
 import { CloudRestoreProgress } from '@/components/CloudRestoreProgress';
+import { GoogleAccountCard } from '@/components/cloud/GoogleAccountCard';
+import { useModalDismissed } from '@/components/ui/useModalDismissed';
 import { CloudPasswordModal, type CloudPasswordModalMode } from '@/components/CloudPasswordModal';
 import { QuotaExceededBanner } from '@/components/cloud/QuotaExceededBanner';
 import { CloudStatusCard } from '@/components/cloud/CloudStatusCard';
@@ -46,6 +52,7 @@ export default function CloudBackupScreen() {
   const params = useLocalSearchParams<{ action?: string }>();
 
   const cloud = useCloudBackup();
+  const google = useGoogleDriveAccount();
   const [freq, setFreq] = useState<SnapshotFrequency>('weekly');
   const [retention, setRetention] = useState<number>(4);
   const [loaded, setLoaded] = useState(false);
@@ -102,6 +109,10 @@ export default function CloudBackupScreen() {
   }, []);
 
   const handleToggle = async (value: boolean) => {
+    if (value && FEATURES.googleDrive) {
+      await startGoogleBackup();
+      return;
+    }
     if (!cloud.available && value) {
       Alert.alert(
         'iCloud indisponibil',
@@ -110,6 +121,59 @@ export default function CloudBackupScreen() {
       return;
     }
     await cloud.setEnabled(value);
+  };
+
+  // Android: pornește backup-ul automat, cu tot cu conectarea contului dacă lipsește. Când în
+  // Drive e deja un backup de pe alt telefon întreabă întâi: prima salvare l-ar înlocui.
+  const startGoogleBackup = async () => {
+    try {
+      if (!cloud.available && !(await google.connect())) return;
+      const meta = await readCloudMetaForRestore();
+      if (meta && meta.deviceId !== (await getCloudState()).device_id) {
+        const date = new Date(meta.uploadedAt).toLocaleDateString('ro-RO');
+        const n = meta.documentCount;
+        Alert.alert(
+          'Am găsit un backup',
+          `În Google Drive există un backup din ${date} cu ${n} ${n === 1 ? 'document' : 'documente'}. Îl poți restaura pe acest telefon. Dacă pornești un backup nou, datele de aici îl înlocuiesc.`,
+          [
+            { text: 'Mai târziu', style: 'cancel' },
+            {
+              text: 'Backup nou',
+              style: 'destructive',
+              onPress: () => void cloud.setEnabled(true),
+            },
+            { text: 'Restaurează', onPress: () => void handleRestore() },
+          ]
+        );
+        return;
+      }
+      await cloud.setEnabled(true);
+    } catch (e) {
+      Alert.alert('Google Drive', e instanceof Error ? e.message : 'Eroare necunoscută');
+    } finally {
+      await cloud.refresh();
+    }
+  };
+
+  const handleDisconnectGoogle = () => {
+    Alert.alert(
+      'Deconectezi contul Google?',
+      'Backup-ul automat se oprește. Fișierele deja salvate rămân în Google Drive-ul tău.',
+      [
+        { text: 'Anulează', style: 'cancel' },
+        {
+          text: 'Deconectează',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              await cloud.setEnabled(false);
+              await google.disconnect();
+              await cloud.refresh();
+            })();
+          },
+        },
+      ]
+    );
   };
 
   // Mesajul vine din rezultatul întors de `backupNow`, nu din `cloud.status` /
@@ -126,15 +190,18 @@ export default function CloudBackupScreen() {
       const n = result.failedFiles;
       Alert.alert(
         'Backup incomplet',
-        `${n} ${n === 1 ? 'fișier nu a putut fi urcat' : 'fișiere nu au putut fi urcate'} în iCloud. Restul backup-ului e salvat.`
+        `${n} ${n === 1 ? 'fișier nu a putut fi urcat' : 'fișiere nu au putut fi urcate'} în ${CLOUD_NAME}. Restul backup-ului e salvat.`
       );
     } else if (result.otherDeviceBackup) {
       Alert.alert(
         'Backup de pe alt telefon',
-        'Backup-ul din iCloud a fost făcut de pe alt telefon, după ultimul backup de aici. Nu l-am înlocuit, pentru că pe acest telefon nu s-a schimbat nimic de atunci.'
+        `Backup-ul din ${CLOUD_NAME} a fost făcut de pe alt telefon, după ultimul backup de aici. Nu l-am înlocuit, pentru că pe acest telefon nu s-a schimbat nimic de atunci.`
       );
     } else if (!result.changed) {
-      Alert.alert('Backup', 'Backup-ul din iCloud era deja la zi. Nu a fost nimic nou de urcat.');
+      Alert.alert(
+        'Backup',
+        `Backup-ul din ${CLOUD_NAME} era deja la zi. Nu a fost nimic nou de urcat.`
+      );
     } else {
       Alert.alert('Backup', 'Backup finalizat.');
     }
@@ -220,7 +287,7 @@ export default function CloudBackupScreen() {
           ? `${estimate.fileCount} fișiere · ${formatBytes(totalBytes)}`
           : `Doar manifestul (${formatBytes(totalBytes)})`;
       Alert.alert(
-        'Restaurează din iCloud',
+        `Restaurează din ${CLOUD_NAME}`,
         `Vei descărca ${sizeText}. Datele locale curente vor fi înlocuite cu cele din backup. Continui?`,
         [
           { text: 'Anulează', style: 'cancel' },
@@ -248,7 +315,7 @@ export default function CloudBackupScreen() {
       // OFF → ON: avertizează despre re-criptare, apoi cere parolă nouă.
       Alert.alert(
         'Activează criptarea',
-        'Criptarea se aplică imediat fișierelor noi. Fișierele deja urcate în iCloud sunt ' +
+        `Criptarea se aplică imediat fișierelor noi. Fișierele deja urcate în ${CLOUD_NAME} sunt ` +
           're-criptate la următoarea sincronizare, care pornește automat după ce setezi parola. ' +
           'Poți folosi aplicația în acest timp. Continui?',
         [
@@ -273,7 +340,7 @@ export default function CloudBackupScreen() {
     // următoarea sincronizare (pornește automat), convergând spre „tot plaintext".
     Alert.alert(
       'Dezactivează criptarea',
-      'Backup-urile viitoare vor fi necriptate. Fișierele deja criptate din iCloud vor fi ' +
+      `Backup-urile viitoare vor fi necriptate. Fișierele deja criptate din ${CLOUD_NAME} vor fi ` +
         're-urcate necriptat la următoarea sincronizare (pornește automat), ca backup-ul să ' +
         'rămână restaurabil. Parola de criptare va fi ștearsă. Continui?',
       [
@@ -385,11 +452,16 @@ export default function CloudBackupScreen() {
     }
   }, [params.action, handleRestore]);
 
+  const onRestoreProgressDismiss = useModalDismissed(
+    restoreProgress !== null,
+    handleRestoreProgressDismissed
+  );
+
   const restoreModalDismissable = restoreProgress?.phase === 'done';
 
   return (
     <View style={[styles.container, { backgroundColor: palette.background }]}>
-      <Stack.Screen options={{ title: 'iCloud Backup', headerShown: true }} />
+      <Stack.Screen options={{ title: `${CLOUD_NAME} Backup`, headerShown: true }} />
       <ScrollView contentContainerStyle={styles.content}>
         {cloud.quotaExceeded ? (
           <QuotaExceededBanner scheme={scheme === 'dark' ? 'dark' : 'light'} />
@@ -400,6 +472,18 @@ export default function CloudBackupScreen() {
           scheme={scheme === 'dark' ? 'dark' : 'light'}
           onUnlock={handleUnlockBackup}
         />
+
+        {/* ── Cont (Android) ── */}
+        {FEATURES.googleDrive && !google.loading ? (
+          <GoogleAccountCard
+            scheme={scheme === 'dark' ? 'dark' : 'light'}
+            account={google.account}
+            accessLost={!cloud.loading && !cloud.available}
+            busy={google.busy}
+            onConnect={() => void startGoogleBackup()}
+            onDisconnect={handleDisconnectGoogle}
+          />
+        ) : null}
 
         {/* ── Toggle ── */}
         <CloudAutoBackupToggle
@@ -442,7 +526,7 @@ export default function CloudBackupScreen() {
               marginLeft: 4,
             }}
           >
-            Snapshot-urile mai vechi sunt șterse automat din iCloud.
+            Snapshot-urile mai vechi sunt șterse automat din {CLOUD_NAME}.
           </Text>
         )}
 
@@ -476,7 +560,7 @@ export default function CloudBackupScreen() {
         onRequestClose={() => {
           if (restoreModalDismissable) setRestoreProgress(null);
         }}
-        onDismiss={handleRestoreProgressDismissed}
+        onDismiss={onRestoreProgressDismiss}
       >
         <View style={[styles.modalBackdrop, { backgroundColor: `${palette.text}80` }]}>
           <CloudRestoreProgress progress={restoreProgress} />

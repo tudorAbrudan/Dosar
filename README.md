@@ -10,7 +10,7 @@ App **local-first**: date în SQLite pe device, fișiere locale, backup în iClo
 - Blocare Face ID / Touch ID / PIN
 - Notificări locale de expirare (configurabile)
 - Organizat pe Persoane / Vehicule / Proprietăți / Carduri / Animale / Firme
-- Backup automat în iCloud (versiuni, criptare opțională) + export manual .zip
+- Backup automat în iCloud / Google Drive (versiuni, criptare opțională) + export manual .zip
 - Partajare entități cu familia prin iCloud (drepturi de vizualizare sau editare, revocabile)
 - AI nelimitat: model local on-device sau cheie API proprie
 - Export reminder expirare în calendarul nativ

@@ -45,6 +45,7 @@ export function NotificationsStep({
           value={pushEnabled}
           onValueChange={onTogglePush}
           trackColor={{ false: C.border, true: primary }}
+          thumbColor={onPrimary}
         />
       </View>
       {notifPermStatus === 'denied' && (
@@ -76,9 +77,7 @@ export function NotificationsStep({
                   ]}
                   onPress={() => onChangeDays(d)}
                 >
-                  <Text
-                    style={[styles.chipText, { color: active ? onPrimary : C.text }]}
-                  >
+                  <Text style={[styles.chipText, { color: active ? onPrimary : C.text }]}>
                     {d} zile
                   </Text>
                 </Pressable>

@@ -1,9 +1,10 @@
 /**
- * Cloud backup step din OnboardingWizard — 4 variante în funcție de statusul
- * iCloud:
+ * Cloud backup step din OnboardingWizard — variante în funcție de statusul
+ * iCloud / Google Drive:
  *   - `checking`   → spinner
  *   - `available`, fără meta → toggle "Activează backup în iCloud" + bullet list
  *   - `available`, cu meta   → "Am găsit un backup" + „Restaurează" / „Încep de la zero"
+ *   - `signedOut`            → „Conectează contul Google” (doar Android)
  *   - `unavailable`          → mesaj de fallback (iCloud Drive dezactivat)
  *
  * Extras din OnboardingWizard.tsx (~112 linii).
@@ -20,12 +21,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '@/constants/Colors';
-import { primary, statusColors } from '@/theme/colors';
+import { CLOUD_ACCOUNT, CLOUD_NAME } from '@/constants/platformFeatures';
+import { primary, statusColors, onPrimary } from '@/theme/colors';
 import { radius, spacing } from '@/theme/layout';
 
 export type CloudCheckStatus =
   | { status: 'checking' }
   | { status: 'available'; meta: { count: number; date: string; encrypted: boolean } | null }
+  | { status: 'signedOut' }
   | { status: 'unavailable' };
 
 interface CloudBackupStepProps {
@@ -37,6 +40,9 @@ interface CloudBackupStepProps {
   onRestore: () => void;
   /** Pornește backup-ul automat peste backup-ul găsit (apelantul cere confirmare). */
   onStartFresh: () => void;
+  /** Android: ecranul de conectare Google e deschis. */
+  connecting: boolean;
+  onConnectGoogle: () => void;
 }
 
 /**
@@ -52,8 +58,8 @@ export function autoBackupOnContinue(cloudCheck: CloudCheckStatus, optIn: boolea
 
 const BULLETS = [
   'Backup imediat la fiecare document salvat — fără efort.',
-  'Restore în câteva minute pe iPhone nou cu același Apple ID.',
-  'Datele sunt în iCloud-ul tău; nu trec printr-un server al nostru.',
+  `Restaurare în câteva minute pe un telefon nou, cu același ${CLOUD_ACCOUNT}.`,
+  `Datele sunt în ${CLOUD_NAME}-ul tău; nu trec printr-un server al nostru.`,
 ];
 
 export function CloudBackupStep({
@@ -64,6 +70,8 @@ export function CloudBackupStep({
   onChangeOptIn,
   onRestore,
   onStartFresh,
+  connecting,
+  onConnectGoogle,
 }: CloudBackupStepProps) {
   const C = Colors[scheme];
 
@@ -73,7 +81,7 @@ export function CloudBackupStep({
         <View style={styles.row}>
           <ActivityIndicator color={C.primary} />
           <Text style={[styles.subtitle, { color: C.textSecondary, marginLeft: 12 }]}>
-            Verific iCloud...
+            Verific {CLOUD_NAME}...
           </Text>
         </View>
       </View>
@@ -86,16 +94,19 @@ export function CloudBackupStep({
         <View style={[styles.card, { backgroundColor: C.card, borderColor: C.border }]}>
           <View style={styles.cardRow}>
             <View style={styles.cardRowText}>
-              <Text style={[styles.label, { color: C.text }]}>Activează backup în iCloud</Text>
+              <Text style={[styles.label, { color: C.text }]}>
+                Activează backup în {CLOUD_NAME}
+              </Text>
               <Text style={[styles.sub, { color: C.textSecondary }]}>
-                Salvăm automat copii ale documentelor în iCloud-ul tău, în folderul „Dosar". Poți
-                dezactiva oricând din Setări.
+                Salvăm automat copii ale documentelor în {CLOUD_NAME}-ul tău, în folderul „Dosar".
+                Poți dezactiva oricând din Setări.
               </Text>
             </View>
             <Switch
               value={cloudOptIn}
               onValueChange={onChangeOptIn}
               trackColor={{ false: C.border, true: primary }}
+              thumbColor={onPrimary}
             />
           </View>
         </View>
@@ -116,7 +127,7 @@ export function CloudBackupStep({
         <View style={[styles.card, { backgroundColor: C.card, borderColor: C.border }]}>
           <Text style={[styles.label, { color: C.text }]}>Am găsit un backup</Text>
           <Text style={[styles.sub, { color: C.textSecondary }]}>
-            În iCloud există un backup din {date} cu {count}{' '}
+            În {CLOUD_NAME} există un backup din {date} cu {count}{' '}
             {count === 1 ? 'document' : 'documente'}. Vrei să-l restaurezi pe acest telefon?
           </Text>
           {encrypted ? (
@@ -147,11 +158,41 @@ export function CloudBackupStep({
             <Text style={[styles.ctaOutlineText, { color: C.primary }]}>Încep de la zero</Text>
           </Pressable>
           <Text style={[styles.sub, { color: C.textSecondary, marginTop: 12 }]}>
-            Dacă apeși „Continuă" fără să alegi, backup-ul automat rămâne oprit și backup-ul din
-            iCloud rămâne neatins. Îl poți restaura mai târziu din Setări → Backup și restaurare →
-            iCloud Backup.
+            Dacă apeși „Continuă" fără să alegi, backup-ul automat rămâne oprit și backup-ul din{' '}
+            {CLOUD_NAME} rămâne neatins. Îl poți restaura mai târziu din Setări → Backup și
+            restaurare → {CLOUD_NAME} Backup.
           </Text>
         </View>
+      </View>
+    );
+  }
+
+  if (cloudCheck.status === 'signedOut') {
+    return (
+      <View style={styles.block}>
+        <View style={[styles.card, { backgroundColor: C.card, borderColor: C.border }]}>
+          <Text style={[styles.label, { color: C.text }]}>Backup automat în Google Drive</Text>
+          <Text style={[styles.sub, { color: C.textSecondary }]}>
+            Conectează contul Google și salvăm singuri copii ale documentelor în folderul „Dosar"
+            din Drive-ul tău. Aplicația vede doar fișierele pe care le creează ea. Dacă ai deja un
+            backup, îl poți restaura.
+          </Text>
+          <Pressable
+            style={({ pressed }) => [
+              styles.cta,
+              { backgroundColor: C.primary, opacity: connecting || pressed ? 0.85 : 1 },
+            ]}
+            onPress={onConnectGoogle}
+            disabled={connecting}
+            accessibilityRole="button"
+          >
+            <Text style={styles.ctaText}>Conectează contul Google</Text>
+          </Pressable>
+        </View>
+        <Text style={[styles.sub, { color: C.textSecondary }]}>
+          Poți trece mai departe fără cont și îl conectezi mai târziu din Setări → Backup și
+          restaurare.
+        </Text>
       </View>
     );
   }
@@ -165,9 +206,8 @@ export function CloudBackupStep({
           <View style={{ flex: 1, marginLeft: spacing.gap }}>
             <Text style={[styles.title, { color: C.text }]}>iCloud nu este disponibil</Text>
             <Text style={[styles.subtitle, { color: C.textSecondary }]}>
-              {Platform.OS === 'ios'
-                ? 'Pentru backup automat, activează iCloud Drive din Setări iOS și revino în aplicație. Între timp, poți folosi backup manual din pasul anterior.'
-                : 'Backup automat în cloud nu este disponibil pe acest device. Folosește backup manual (export ZIP) descris la pasul anterior.'}
+              Pentru backup automat, activează iCloud Drive din Setări iOS și revino în aplicație.
+              Între timp, poți folosi backup manual din pasul anterior.
             </Text>
           </View>
         </View>

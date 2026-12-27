@@ -36,6 +36,18 @@ async function ensureChannel() {
   }
 }
 
+export type NotificationPermission = 'granted' | 'denied' | 'undetermined';
+
+/**
+ * Permisiunea de notificări. Android răspunde „denied” și înainte de prima întrebare; diferența
+ * e în `canAskAgain`. „denied” înseamnă aici că doar Setările telefonului o mai pot porni.
+ */
+export async function getNotificationPermission(): Promise<NotificationPermission> {
+  const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+  if (status === 'granted') return 'granted';
+  return status === 'denied' && !canAskAgain ? 'denied' : 'undetermined';
+}
+
 export async function requestNotificationPermission(): Promise<boolean> {
   const { status: existing } = await Notifications.getPermissionsAsync();
   if (existing === 'granted') return true;

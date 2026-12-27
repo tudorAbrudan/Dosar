@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { isAvailable } from '@/services/cloudStorage';
+import { on } from '@/services/events';
 import { getCloudBackupEnabled } from '@/services/settings';
 
 export interface UseCloudDriveWarning {
-  /** true = userul a cerut backup în iCloud, dar iOS nu ne dă containerul. */
+  /** true = userul a cerut backup automat, dar iCloud Drive e oprit / contul Google e deconectat. */
   show: boolean;
   loading: boolean;
   error: string | null;
@@ -61,9 +62,11 @@ export function useCloudDriveWarning(): UseCloudDriveWarning {
     const sub = AppState.addEventListener('change', (s: AppStateStatus) => {
       if (s === 'active') void refresh();
     });
+    const off = on('cloud:account', () => void refresh());
     return () => {
       mountedRef.current = false;
       sub.remove();
+      off();
     };
   }, [refresh]);
 

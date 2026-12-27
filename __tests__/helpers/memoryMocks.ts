@@ -33,7 +33,7 @@ export function memoryCloudStorage() {
         .map(k => k.slice(prefix.length))
         .filter(k => !k.includes('/'))
     ),
-    ensureParentDir: jest.fn(async () => undefined),
+    rootFolderId: jest.fn(async () => null),
     fileSize: jest.fn(async (p: string) => files.get(p)?.length ?? 0),
   };
 }

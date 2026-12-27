@@ -1,3 +1,4 @@
+import { CLOUD_NAME } from '@/constants/platformFeatures';
 import type { RestoreResult } from '../cloudSync';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -6,7 +7,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function describeIncompleteRestore(result: RestoreResult): string | null {
   const parts = [
     result.failedFiles > 0 &&
-      `${count(result.failedFiles, 'fișier nu s-a descărcat', 'fișiere nu s-au descărcat')} din iCloud. Verifică internetul: Dosar mai încearcă la fiecare deschidere, cât timp backup-ul automat e pornit.`,
+      `${count(result.failedFiles, 'fișier nu s-a descărcat', 'fișiere nu s-au descărcat')} din ${CLOUD_NAME}. Verifică internetul: Dosar mai încearcă la fiecare deschidere, cât timp backup-ul automat e pornit.`,
     result.missingFiles > 0 &&
       `${count(result.missingFiles, 'fișier nu e', 'fișiere nu sunt')} în backup: documentele apar fără poză.`,
     result.errors.length > 0 &&

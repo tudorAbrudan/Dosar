@@ -13,6 +13,8 @@ jest.mock('expo-secure-store', () => ({
 }));
 jest.mock('expo-local-authentication', () => ({
   hasHardwareAsync: jest.fn(async () => false),
+  getEnrolledLevelAsync: jest.fn(async () => 0),
+  SecurityLevel: { NONE: 0 },
   supportedAuthenticationTypesAsync: jest.fn(async () => []),
   authenticateAsync: jest.fn(),
 }));

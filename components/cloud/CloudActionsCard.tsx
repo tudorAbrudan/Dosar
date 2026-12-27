@@ -9,6 +9,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from '
 import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '@/constants/Colors';
+import { CLOUD_NAME, FEATURES } from '@/constants/platformFeatures';
 import { primary, onPrimary } from '@/theme/colors';
 import { radius } from '@/theme/layout';
 
@@ -36,9 +37,11 @@ export function CloudActionsCard({
   const restoreDisabled = !available || restoreInProgress;
   // Un buton dezactivat fără explicație pare stricat: spunem de ce.
   const backupDisabledReason = !available
-    ? 'iCloud nu este disponibil, deci backup-ul nu poate rula acum.'
+    ? FEATURES.googleDrive
+      ? 'Conectează contul Google de mai sus ca să poți face backup și restaurare.'
+      : 'iCloud nu este disponibil, deci backup-ul nu poate rula acum.'
     : !enabled
-      ? 'Pornește „Backup automat iCloud" de mai sus ca să poți face backup acum.'
+      ? `Pornește „Backup automat ${CLOUD_NAME}" de mai sus ca să poți face backup acum.`
       : null;
 
   return (
@@ -74,10 +77,12 @@ export function CloudActionsCard({
         ]}
       >
         <Ionicons name="cloud-download-outline" size={18} color={primary} />
-        <Text style={[styles.outlineBtnText, { color: primary }]}>Restaurează din iCloud</Text>
+        <Text style={[styles.outlineBtnText, { color: primary }]}>
+          Restaurează din {CLOUD_NAME}
+        </Text>
       </Pressable>
       <Text style={[styles.hint, { color: C.textSecondary }]}>
-        Restaurarea înlocuiește toate datele locale cu cele din backup-ul iCloud.
+        Restaurarea înlocuiește toate datele locale cu cele din backup-ul din {CLOUD_NAME}.
       </Text>
     </View>
   );

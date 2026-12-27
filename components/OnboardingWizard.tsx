@@ -1,10 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, ScrollView, StyleSheet, Platform, Linking, Alert, Modal } from 'react-native';
-import * as Notifications from 'expo-notifications';
+import {
+  Alert,
+  AppState,
+  Linking,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
+import { useGoogleDriveAccount } from '@/hooks/useGoogleDriveAccount';
 import AppLockPinModal from '@/components/AppLockPinModal';
 import { OnboardingHeader } from '@/components/onboarding/OnboardingHeader';
 import { OnboardingFooter } from '@/components/onboarding/OnboardingFooter';
@@ -27,12 +36,13 @@ import { VehicleMgmtStep } from '@/components/onboarding/VehicleMgmtStep';
 import { WelcomeStep } from '@/components/onboarding/WelcomeStep';
 import { ALL_ENTITY_TYPES, DEFAULT_VISIBLE_DOC_TYPES, ENTITY_DOCUMENT_TYPES } from '@/types';
 import type { EntityType, DocumentType } from '@/types';
-import { FEATURES } from '@/constants/platformFeatures';
+import { CLOUD_NAME, FEATURES } from '@/constants/platformFeatures';
 import * as settings from '@/services/settings';
 import * as aiProvider from '@/services/aiProvider';
 import type { AiProviderType } from '@/services/aiProvider';
 import { AI_CONSENT_KEY } from '@/services/aiProvider';
 import {
+  getNotificationPermission,
   requestNotificationPermission,
   scheduleExpirationReminders,
 } from '@/services/notifications';
@@ -110,7 +120,9 @@ function stepSubtitle(step: number): string {
     case BACKUP:
       return 'Exportul periodic (fișier ZIP) îți protejează datele la schimbare de telefon sau reinstalare.';
     case CLOUD_BACKUP:
-      return 'Salvare automată în iCloud-ul tău. Datele rămân la tine — Apple le păstrează în contul tău.';
+      return FEATURES.googleDrive
+        ? 'Salvare automată în Google Drive-ul tău. Datele rămân la tine, în contul tău Google.'
+        : 'Salvare automată în iCloud-ul tău. Datele rămân la tine — Apple le păstrează în contul tău.';
     case AI_STEP:
       return 'Complet opțional. Datele tale rămân pe dispozitiv — AI-ul e activat doar când îl folosești.';
     case MEDICAL:
@@ -126,6 +138,8 @@ export default function OnboardingWizard({ onComplete }: Props) {
   const scheme = (useColorScheme() ?? 'light') as 'light' | 'dark';
   const C = Colors[scheme];
   const insets = useSafeAreaInsets();
+  const google = useGoogleDriveAccount();
+  const unmountedRef = useRef(false);
 
   const { preference: themePref, setPreference: setThemePref } = useThemePreference();
 
@@ -166,7 +180,7 @@ export default function OnboardingWizard({ onComplete }: Props) {
     DOCS,
     NOTIFICATIONS,
     BACKUP,
-    ...(FEATURES.cloudBackup ? [CLOUD_BACKUP] : []),
+    CLOUD_BACKUP,
     AI_STEP,
     MEDICAL,
     SUMMARY,
@@ -180,43 +194,61 @@ export default function OnboardingWizard({ onComplete }: Props) {
       setNotifDays(d === 7 || d === 14 || d === 30 ? d : 7);
     });
     settings.getAppLockEnabled().then(setLockEnabled);
-    if (Platform.OS !== 'web') {
-      Notifications.getPermissionsAsync().then(({ status }) => {
-        if (status === 'granted') setNotifPermStatus('granted');
-        else if (status === 'denied') setNotifPermStatus('denied');
-        else setNotifPermStatus('undetermined');
-      });
-    }
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const ok = await cloudStorage.isAvailable();
-        if (cancelled) return;
-        if (!ok) {
-          setCloudCheck({ status: 'unavailable' });
-          return;
-        }
-        const meta = await cloudSync.readCloudMeta();
-        if (cancelled) return;
-        setCloudCheck({
-          status: 'available',
-          meta: meta
-            ? {
-                count: meta.documentCount,
-                date: new Date(meta.uploadedAt).toLocaleDateString('ro-RO'),
-                encrypted: meta.encrypted,
-              }
-            : null,
-        });
-      } catch {
-        if (!cancelled) setCloudCheck({ status: 'unavailable' });
-      }
-    })();
+    void checkCloud();
     return () => {
-      cancelled = true;
+      unmountedRef.current = true;
     };
   }, []);
+
+  async function checkCloud() {
+    const show = (next: CloudCheckStatus) => {
+      if (!unmountedRef.current) setCloudCheck(next);
+    };
+    try {
+      if (!(await cloudStorage.isAvailable())) {
+        show({ status: FEATURES.googleDrive ? 'signedOut' : 'unavailable' });
+        return;
+      }
+      // Pe Drive „nu pot citi” nu înseamnă „nu există”: contul rămâne de verificat din nou.
+      const meta = FEATURES.googleDrive
+        ? await cloudSync.readCloudMetaForRestore()
+        : await cloudSync.readCloudMeta();
+      show({
+        status: 'available',
+        meta: meta
+          ? {
+              count: meta.documentCount,
+              date: new Date(meta.uploadedAt).toLocaleDateString('ro-RO'),
+              encrypted: meta.encrypted,
+            }
+          : null,
+      });
+    } catch {
+      show({ status: FEATURES.googleDrive ? 'signedOut' : 'unavailable' });
+    }
+  }
+
+  async function handleConnectGoogle() {
+    try {
+      if (!(await google.connect())) return;
+      setCloudCheck({ status: 'checking' });
+      await checkCloud();
+    } catch (e) {
+      Alert.alert('Google Drive', e instanceof Error ? e.message : 'Eroare necunoscută');
+    }
+  }
+
+  // Citită la intrarea pe pas și la revenirea în aplicație: întrebarea sistemului apare peste
+  // onboarding, iar răspunsul (sau pornirea din Setările telefonului) vine după montare.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const read = () => void getNotificationPermission().then(setNotifPermStatus);
+    read();
+    const sub = AppState.addEventListener('change', s => {
+      if (s === 'active') read();
+    });
+    return () => sub.remove();
+  }, [step]);
 
   function toggleEntity(entityType: EntityType) {
     setSelectedEntities(prev => {
@@ -281,7 +313,7 @@ export default function OnboardingWizard({ onComplete }: Props) {
     const { count, date } = cloudCheck.meta;
     Alert.alert(
       'Începi de la zero?',
-      `Backup-ul automat pornește cu datele de pe acest telefon și înlocuiește backup-ul din iCloud din ${date} (${count} ${count === 1 ? 'document' : 'documente'}). Dacă vrei datele din el, alege „Restaurează".`,
+      `Backup-ul automat pornește cu datele de pe acest telefon și înlocuiește backup-ul din ${CLOUD_NAME} din ${date} (${count} ${count === 1 ? 'document' : 'documente'}). Dacă vrei datele din el, alege „Restaurează".`,
       [
         { text: 'Anulează', style: 'cancel' },
         {
@@ -518,6 +550,8 @@ export default function OnboardingWizard({ onComplete }: Props) {
             cloudRestoring={cloudRestoring}
             onChangeOptIn={setCloudOptIn}
             onRestore={requestCloudRestore}
+            connecting={google.busy}
+            onConnectGoogle={() => void handleConnectGoogle()}
             onStartFresh={confirmStartFresh}
           />
         )}

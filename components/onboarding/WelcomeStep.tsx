@@ -5,12 +5,13 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import Colors from '@/constants/Colors';
+import { CLOUD_NAME } from '@/constants/platformFeatures';
 
 const BULLETS = [
   'Datele și fișierele stau pe acest dispozitiv (SQLite, local). Nu există cont online obligatoriu.',
   'Poți atașa fotografii, scan-uri și fișiere PDF la orice document — totul rămâne local.',
   'Asistentul AI (chat) este opțional: îl activezi explicit din tabul Asistent. Poate fi configurat sau dezactivat oricând din Setări → Date și confidențialitate.',
-  'Backup-ul (fișier ZIP) îl faci când vrei și îl păstrezi unde vrei.',
+  `Backup-ul poate merge automat în ${CLOUD_NAME}-ul tău sau îl exporți ca fișier ZIP, când vrei.`,
 ];
 
 interface WelcomeStepProps {

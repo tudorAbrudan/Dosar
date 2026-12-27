@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { KeyboardSafeView } from '@/components/ui/KeyboardSafeView';
+import { useModalDismissed } from '@/components/ui/useModalDismissed';
+import { CLOUD_NAME } from '@/constants/platformFeatures';
 import {
   ActivityIndicator,
   Modal,
@@ -20,7 +22,7 @@ interface Props {
   onSubmit: (password: string) => Promise<void>;
   onCancel: () => void;
   /**
-   * Apelat după ce modalul a dispărut complet (iOS). Orice Modal sau Alert care
+   * Apelat după ce modalul a dispărut complet. Orice Modal sau Alert care
    * urmează parolei se deschide de aici, altfel UIKit refuză prezentarea.
    */
   onDismissed?: () => void;
@@ -32,10 +34,8 @@ const TITLES: Record<CloudPasswordModalMode, string> = {
 };
 
 const SUBTITLES: Record<CloudPasswordModalMode, string> = {
-  setup:
-    'Backup-ul iCloud va fi criptat cu această parolă. Doar tu o poți decripta — dacă o uiți, datele sunt pierdute.',
-  unlock:
-    'Backup-ul tău iCloud este criptat. Introdu parola pentru a continua sincronizarea sau restaurarea.',
+  setup: `Backup-ul din ${CLOUD_NAME} va fi criptat cu această parolă. Doar tu îl poți decripta — dacă o uiți, datele sunt pierdute.`,
+  unlock: `Backup-ul tău din ${CLOUD_NAME} este criptat. Introdu parola pentru a continua sincronizarea sau restaurarea.`,
 };
 
 const SUBMIT_LABELS: Record<CloudPasswordModalMode, string> = {
@@ -44,7 +44,7 @@ const SUBMIT_LABELS: Record<CloudPasswordModalMode, string> = {
 };
 
 /**
- * Modal pentru setarea sau introducerea parolei de criptare a backup-ului iCloud.
+ * Modal pentru setarea sau introducerea parolei de criptare a backup-ului din iCloud / Google Drive.
  *
  * `onSubmit` este awaited; dacă aruncă, modalul afișează mesajul de eroare și
  * rămâne deschis — apelantul nu trebuie să surface eroarea.
@@ -55,6 +55,7 @@ const SUBMIT_LABELS: Record<CloudPasswordModalMode, string> = {
 export function CloudPasswordModal({ visible, mode, onSubmit, onCancel, onDismissed }: Props) {
   const scheme = useColorScheme();
   const palette = scheme === 'dark' ? dark : light;
+  const onDismiss = useModalDismissed(visible, onDismissed);
 
   const [pw, setPw] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -113,7 +114,7 @@ export function CloudPasswordModal({ visible, mode, onSubmit, onCancel, onDismis
       onRequestClose={() => {
         if (!busy) onCancel();
       }}
-      onDismiss={onDismissed}
+      onDismiss={onDismiss}
     >
       <KeyboardSafeView style={[styles.backdrop, { backgroundColor: `${palette.text}80` }]}>
         <View style={[styles.card, { backgroundColor: palette.card }]}>

@@ -7,7 +7,7 @@ import { useTheme } from '@react-navigation/native';
 
 import { Text } from '@/components/Themed';
 import { DatePickerField } from '@/components/DatePickerField';
-import { dark, light, primary, statusColors } from '@/theme/colors';
+import { dark, light, primary, statusColors, onPrimary } from '@/theme/colors';
 
 interface FuelRecordFormFieldsProps {
   scheme: 'light' | 'dark' | null | undefined;
@@ -150,6 +150,7 @@ export function FuelRecordFormFields(props: FuelRecordFormFieldsProps) {
           value={props.isFull}
           onValueChange={props.onChangeIsFull}
           trackColor={{ false: palette.border, true: primary }}
+          thumbColor={onPrimary}
           disabled={props.loading}
         />
       </View>

@@ -1,6 +1,6 @@
 import { View, Text, TextInput, Pressable, Switch, StyleSheet } from 'react-native';
 import Colors from '@/constants/Colors';
-import { primary } from '@/theme/colors';
+import { primary, onPrimary } from '@/theme/colors';
 import { AiDisclosure } from './AiDisclosure';
 import { AiVisionProviderSection } from './AiVisionProviderSection';
 import { MistralKeyHelp } from './MistralKeyHelp';
@@ -130,6 +130,7 @@ export function AiExternalProviderConfig({
               onAnyChange();
             }}
             trackColor={{ false: C.border, true: primary }}
+            thumbColor={onPrimary}
           />
         </Pressable>
         <AiVisionProviderSection

@@ -19,7 +19,9 @@ export type AppEvent =
   | 'reminders:changed'
   | 'sharing:changed'
   // O restaurare din iCloud s-a terminat (`useSharingSync` re-descarcă zonele primite).
-  | 'cloud:restored';
+  | 'cloud:restored'
+  // Contul Google al backup-ului a fost conectat sau deconectat (Android).
+  | 'cloud:account';
 
 const listeners: Record<AppEvent, Set<() => void>> = {
   'documents:changed': new Set(),
@@ -30,6 +32,7 @@ const listeners: Record<AppEvent, Set<() => void>> = {
   'reminders:changed': new Set(),
   'sharing:changed': new Set(),
   'cloud:restored': new Set(),
+  'cloud:account': new Set(),
 };
 
 const pending = new Set<AppEvent>();
