@@ -29,7 +29,7 @@ const STRICT = process.argv.includes('--strict');
 
 const SCAN_DIRS = ['services', 'app', 'hooks', 'components'];
 const SCAN_EXT = /\.(ts|tsx)$/;
-const AI_CALL_RE = /\b(sendAiRequest|sendAiRequestWithImage|callMistral|generateAiSummary|classifyDocument|extractFromDocument|mapOcrWithAi|extractFieldsWithLlm)\s*\(/;
+const AI_CALL_RE = /\b(sendAiRequest|sendAiRequestWithImage|callMistral|generateAiSummary|classifyDocument|extractFromDocument|mapOcrWithAi|extractFieldsWithLlm|readPageWithAi)\s*\(/;
 const SILENT_OK_MARKER = 'silent-ai-catch-ok';
 
 function listFiles(dir) {

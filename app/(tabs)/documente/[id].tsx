@@ -72,7 +72,7 @@ import {
   type DocumentCodes,
 } from '@/services/documentCodes';
 import { toFileUri } from '@/services/fileUtils';
-import { extractTextFromPdf, isPdfFile } from '@/services/pdfExtractor';
+import { isPdfFile, readPdfText } from '@/services/pdfExtractor';
 import { buildDocumentPdfHtml, slugifyForPdfFilename } from '@/services/documentPdfExport';
 import { FullscreenPhotoModal } from '@/components/document/FullscreenPhotoModal';
 import { FullscreenPdfModal } from '@/components/document/FullscreenPdfModal';
@@ -158,7 +158,6 @@ export default function DocumentDetailScreen() {
   const [doc, setDoc] = useState<DocType | null>(null);
   const [loading, setLoading] = useState(true);
   const [pdfLoading, setPdfLoading] = useState(false);
-  const [ocrLoading, setOcrLoading] = useState(false);
 
   // Rotire imagini (per pagina, cheie = file_path)
   const [rotatedUris, setRotatedUris] = useState<Record<string, string>>({});
@@ -613,7 +612,7 @@ export default function DocumentDetailScreen() {
 
       // Extrage text din PDF și actualizează OCR
       try {
-        const text = await extractTextFromPdf(dest);
+        const { text } = await readPdfText(dest);
         if (text.trim()) {
           const existingOcr = (await getDocumentById(doc.id))?.ocr_text ?? '';
           const newOcrText = existingOcr ? `${existingOcr}\n\n---\n\n${text}` : text;
@@ -696,154 +695,6 @@ export default function DocumentDetailScreen() {
       { text: 'Anulează', style: 'cancel' },
     ]);
   }
-
-  const handleOcr = async () => {
-    if (blockIfReadOnly()) return;
-    if (allPages.length === 0) {
-      Alert.alert('Fără imagini', 'Nu există imagini atașate acestui document.');
-      return;
-    }
-    setOcrLoading(true);
-    try {
-      // Scanează TOATE paginile, auto-rotează dacă e nevoie, combină textul
-      const texts: string[] = [];
-      const layouts: string[] = [];
-      const pageCodes: DocumentCodes[] = [];
-      let anyRotated = false;
-      for (const page of allPages) {
-        try {
-          pageCodes.push(await readDocumentCodes(page.file_path));
-          if (isPdfFile(page.file_path)) {
-            // ML Kit nu suportă PDF — încearcă extracție text din PDF
-            const pdfText = await extractTextFromPdf(toFileUri(page.file_path));
-            if (pdfText.trim()) texts.push(pdfText);
-          } else {
-            const { text, layoutText, rotated } = await ocrWithAutoRotate(
-              page.file_path,
-              page.orientation_locked
-            );
-            if (text.trim()) texts.push(text);
-            if (layoutText) layouts.push(layoutText);
-            if (rotated) {
-              anyRotated = true;
-              if (doc) await documentFileRewritten(doc.id, page.file_path);
-            }
-          }
-        } catch {
-          /* pagina nu a putut fi scanată */
-        }
-      }
-      if (anyRotated) showStraightenedPhotos();
-
-      const combinedText = texts.join('\n');
-      const codes = mergeCodes(pageCodes);
-      if (!combinedText.trim() && !codes.policy) {
-        Alert.alert('OCR', 'Nu s-a putut extrage text din imagini.');
-        return;
-      }
-
-      const info = extractDocumentInfo(combinedText);
-
-      // Detectare tip document din text
-      const detectedType = codes.policy ? 'rca' : detectDocumentType(combinedText);
-      const typeChanged =
-        detectedType &&
-        detectedType !== 'altul' &&
-        detectedType !== 'custom' &&
-        detectedType !== doc?.type;
-
-      // Extracție structurată per tip document (folosim tipul detectat dacă există)
-      const effectiveType = (typeChanged ? detectedType : doc?.type) ?? doc?.type ?? 'altul';
-      const extracted = withCodes(
-        effectiveType,
-        extractFieldsForType(effectiveType, combinedText, layouts.join('\n')),
-        codes
-      );
-      // Pentru tipuri NO_EXPIRY (certificate stare civilă, diplome, acte etc.)
-      // ignorăm orice expiry_date extras din OCR — de regulă e data emiterii.
-      const allowExpiry = !NO_EXPIRY_DOC_TYPES.has(effectiveType);
-      const { issue_date: newIssue, expiry_date: newExpiry } = datesFor(
-        effectiveType,
-        extracted,
-        info
-      );
-
-      const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(combinedText, info);
-
-      // Rezumat câmpuri găsite pentru alert
-      const found: string[] = [];
-      const metaEntries = Object.entries(extracted.metadata);
-      if (metaEntries.length > 0) {
-        // Afișăm primele 5 câmpuri găsite
-        metaEntries.slice(0, 5).forEach(([, v]) => found.push(`• ${v}`));
-        if (metaEntries.length > 5) found.push(`… și ${metaEntries.length - 5} mai multe`);
-      }
-      if (newExpiry && !found.some(f => f.includes(newExpiry)))
-        found.push(`📅 Expiră: ${newExpiry}`);
-      if (newIssue && !found.some(f => f.includes(newIssue))) found.push(`📅 Emis: ${newIssue}`);
-      if (!found.length) {
-        if (info.name) found.push(`👤 ${info.name}`);
-        if (info.cnp) found.push(`🔢 CNP: ${info.cnp}`);
-        if (info.series) found.push(`🔠 ${info.series}`);
-      }
-
-      const pageLabel = `${allPages.length} ${allPages.length === 1 ? 'pagină' : 'pagini'}`;
-      const typeNote = typeChanged ? `\n\n📋 Tip detectat: ${effectiveType}` : '';
-      const message =
-        found.length > 0
-          ? `Găsit din ${pageLabel}:${typeNote}\n\n${found.join('\n')}`
-          : `Text extras din ${pageLabel}:${typeNote}\n\n${combinedText.slice(0, 400)}${combinedText.length > 400 ? '…' : ''}`;
-
-      Alert.alert('Procesare OCR', message, [
-        { text: 'Închide', style: 'cancel' },
-        found.length > 0 || typeChanged
-          ? {
-              text: typeChanged
-                ? `Aplică (schimbă tipul în ${effectiveType})`
-                : 'Aplică pe document',
-              onPress: async () => {
-                const mergedMeta = { ...(doc!.metadata ?? {}), ...extracted.metadata };
-                // Dacă tipul efectiv e NO_EXPIRY, scriem explicit `undefined`
-                // ca să curățăm orice expiry stale; altfel păstrăm valoarea
-                // existentă dacă OCR nu a găsit ceva nou.
-                const finalExpiry = allowExpiry ? (newExpiry ?? doc!.expiry_date) : undefined;
-                await updateDocument(doc!.id, {
-                  type: typeChanged ? effectiveType : doc!.type,
-                  issue_date: newIssue ?? doc!.issue_date,
-                  expiry_date: finalExpiry,
-                  note: !doc!.note && summary ? summary : doc!.note,
-                  file_path: doc!.file_path,
-                  auto_delete: doc!.auto_delete,
-                  // Data ITP citită automat rămâne „de verificat" până o confirmă omul.
-                  metadata: applyItpReviewFlag(
-                    mergedMeta,
-                    typeChanged ? effectiveType : doc!.type,
-                    finalExpiry ?? '',
-                    talonItpNeedsReview(doc!) ? '' : (doc!.expiry_date ?? '')
-                  ),
-                });
-                await setDocumentOcrText(doc!.id, combinedText);
-                const updated = await getDocumentById(doc!.id);
-                setDoc(updated);
-                Alert.alert('Salvat', 'Datele OCR au fost aplicate.');
-              },
-            }
-          : {
-              text: 'Copiază în notă',
-              onPress: async () => {
-                await setDocumentOcrText(doc!.id, combinedText);
-                const updated = await getDocumentById(doc!.id);
-                setDoc(updated);
-                router.push(`/(tabs)/documente/edit?id=${doc!.id}`);
-              },
-            },
-      ]);
-    } catch (e) {
-      Alert.alert('Eroare OCR', e instanceof Error ? e.message : 'Eroare la procesare');
-    } finally {
-      setOcrLoading(false);
-    }
-  };
 
   const handleCalendar = async () => {
     if (!doc || blockIfReadOnly()) return;
@@ -1073,7 +924,6 @@ export default function DocumentDetailScreen() {
         {isReadOnly && <ReadOnlyShareBanner />}
         <DocumentPhotoSection
           pages={photoPages.filter(p => !isPdfFile(p.uri) && !isPdfFile(p.id))}
-          ocrLoading={ocrLoading}
           ocrText={doc.ocr_text ?? undefined}
           isEditing={false}
           canAddPage={!isReadOnly}
@@ -1081,7 +931,6 @@ export default function DocumentDetailScreen() {
           onAddPage={handleAddPage}
           onRotate={handleRotate}
           onDelete={handleDeletePage}
-          onRunOcr={handleOcr}
           onFullscreen={handleFullscreen}
           onOcrTextSave={handleOcrSave}
         />

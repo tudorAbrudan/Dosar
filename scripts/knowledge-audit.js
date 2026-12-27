@@ -39,6 +39,9 @@ const ENTRIES = {
     appKnowledge: { required: false },
     insuranceOffers: { required: true, keywords: ['asigra.ro'] },
     insuranceHandoff: { required: true, keywords: ['Oferte RCA'] },
+    documentAiReading: { required: true, keywords: ['Trimite documentul la AI'] },
+    fieldReview: { required: true, keywords: ['Folosește ce s-a citit'] },
+    itpStamp: { required: true, keywords: ['ultima ștampilă'] },
     documentCodes: { required: true, keywords: ['Carte Verde', 'codul QR'] },
     backup: { required: true, keywords: ['backup', 'export'] },
     // Helper intern: „Înapoi” revine pe ecranul sursă (vezi cross-tab-back-audit).

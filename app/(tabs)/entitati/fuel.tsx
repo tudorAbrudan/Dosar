@@ -22,7 +22,7 @@ import {
   compressImageToBase64ForAi,
   AI_IMAGE_PROFILE_HIGH_DETAIL,
 } from '@/services/imageProcessing';
-import { extractTextFromPdf } from '@/services/pdfExtractor';
+import { readPdfText } from '@/services/pdfExtractor';
 import { renderPdfFirstPageForVision } from '@/services/pdfOcr';
 import { mapFuelReceiptWithAi, mergeFuelResults, type FuelAiResult } from '@/services/aiOcrMapper';
 import { getScanAiAccess } from '@/services/aiGuard';
@@ -255,9 +255,9 @@ export default function FuelScreen() {
     try {
       let ocrText = '';
       try {
-        ocrText = (await extractTextFromPdf(uri)).trim();
+        ocrText = (await readPdfText(uri)).text.trim();
       } catch (err) {
-        console.warn('[fuel-pdf] extractTextFromPdf failed:', err);
+        console.warn('[fuel-pdf] readPdfText failed:', err);
       }
 
       let base64: string | undefined;

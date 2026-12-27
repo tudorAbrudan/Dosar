@@ -1,4 +1,4 @@
-import { extractPlateNumber } from '../ocr';
+import { extractPlateNumber } from './plate';
 import type { ExtractResult } from './types';
 import { findDateNear } from './utils';
 
@@ -24,7 +24,7 @@ export function extractGeneric(text: string): ExtractResult {
   const plate = extractPlateNumber(text);
   if (plate) meta['plate'] = plate;
 
-  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|expiră/i);
+  const expiry = findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la|expir[ăa]\b/i);
   const issue = findDateNear(text, /eliberat|emis|data\s*emit/i);
 
   return { metadata: meta, expiry_date: expiry, issue_date: issue };

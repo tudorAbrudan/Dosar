@@ -1,5 +1,6 @@
 import { sendAiRequest, sendAiRequestWithImage } from './aiProvider';
 import { buildClassifierCatalog } from './aiTypeRegistry';
+import { certainDocumentType } from './ocr/certainType';
 import type { DocumentType } from '@/types';
 import { STANDARD_DOC_TYPES } from '@/types';
 
@@ -142,6 +143,12 @@ export async function classifyDocument(
   );
   if (candidates.length === 0) {
     return { type: 'altul', confidence: 0, top3: [] };
+  }
+
+  // Tipul spus de document (rubricile talonului, MRZ) nu se mai întreabă: AI-ul îl poate doar greși.
+  const certain = certainDocumentType(ocrText);
+  if (certain && candidates.some(type => type === certain)) {
+    return { type: certain, confidence: 1, top3: [{ type: certain, confidence: 1 }] };
   }
 
   const systemPrompt =

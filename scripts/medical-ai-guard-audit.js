@@ -6,6 +6,7 @@
  *
  * Flag: orice apel din `app/` sau `components/` la o funcție care trimite
  * conținut de document la AI —
+ *   • readPageWithAi            (butonul „Trimite documentul la AI": pagină întreagă sau tabelul ITP)
  *   • extractFieldsWithLlm      (extracție câmpuri / vision)
  *   • classifyDocument          (clasificare tip, poate folosi vision)
  *   • sendAiRequestWithImage    (trimitere directă imagine la AI)
@@ -52,6 +53,7 @@ const APP_DIR = path.resolve(__dirname, '..');
 const SCAN_DIRS = ['app', 'components'];
 
 const AI_SEND_FNS = [
+  'readPageWithAi',
   'extractFieldsWithLlm',
   'classifyDocument',
   'sendAiRequestWithImage',

@@ -18,7 +18,7 @@ export interface PhotoPage {
 
 interface Props {
   pages: PhotoPage[];
-  ocrLoading: boolean;
+  ocrLoading?: boolean;
   ocrText?: string;
   isEditing?: boolean;
   /** Arată rândul „+ Adaugă fișier / OCR" independent de `isEditing`.
@@ -29,7 +29,8 @@ interface Props {
   onAddPage: () => void;
   onRotate: (pageId: string, degrees: number) => void;
   onDelete: (pageId: string) => void;
-  onRunOcr: () => void;
+  /** Fără el, butonul „Citește textul" lipsește: citirea schimbă fișa, deci ține de editare. */
+  onRunOcr?: () => void;
   onFullscreen: (uri: string) => void;
   onReorderPage?: (fromIndex: number, toIndex: number) => void;
   onOcrTextSave?: (text: string) => Promise<void>;
@@ -37,7 +38,7 @@ interface Props {
 
 export function DocumentPhotoSection({
   pages,
-  ocrLoading,
+  ocrLoading = false,
   ocrText,
   isEditing = true,
   canAddPage = isEditing,
@@ -79,7 +80,7 @@ export function DocumentPhotoSection({
               {pages.length === 0 ? '+ Adaugă fișier' : '+ Fișier nou'}
             </Text>
           </Pressable>
-          {pages.length > 0 && (
+          {pages.length > 0 && onRunOcr && (
             <Pressable
               style={[styles.actionBtn, ocrLoading && styles.disabled]}
               onPress={onRunOcr}

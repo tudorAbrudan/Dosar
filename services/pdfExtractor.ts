@@ -5,19 +5,19 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { extractTextFromPdfViaOcr } from '@/services/pdfOcr';
+import { readPdfViaOcr, type PdfText } from '@/services/pdfOcr';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pako = require('pako') as { inflate: (data: Uint8Array) => Uint8Array };
 
 type GlyphMap = Map<number, string>;
 
-export async function extractTextFromPdf(fileUri: string): Promise<string> {
+export async function readPdfText(fileUri: string): Promise<PdfText> {
   // Folosim întotdeauna OCR pe imagini — mai robust decât parserul text
   // pentru PDF-uri cu fonturi CID (Identity-H), care sunt standard în documente oficiale.
   try {
-    const ocrResult = await extractTextFromPdfViaOcr(fileUri);
-    if (ocrResult.length > 0) {
-      console.log(`[pdfExtractor] OCR imagini: ${ocrResult.length} chars`);
+    const ocrResult = await readPdfViaOcr(fileUri);
+    if (ocrResult.text.length > 0) {
+      console.log(`[pdfExtractor] OCR imagini: ${ocrResult.text.length} chars`);
       return ocrResult;
     }
   } catch (e) {
@@ -31,9 +31,9 @@ export async function extractTextFromPdf(fileUri: string): Promise<string> {
     const base64 = await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.Base64,
     });
-    return parsePdf(base64);
+    return { text: parsePdf(base64), layoutText: '' };
   } catch {
-    return '';
+    return { text: '', layoutText: '' };
   }
 }
 

@@ -12,6 +12,7 @@ import { FormPageScreen } from '@/components/ui/FormPageScreen';
 import { primary, primaryMuted, statusColors, sensitiveBorder, sensitiveBg } from '@/theme/colors';
 import { iconColors, greys } from '@/theme/iconColors';
 import { DatePickerField } from '@/components/DatePickerField';
+import { FieldReviewCard } from '@/components/document/FieldReviewCard';
 import { ItpReviewBanner } from '@/components/document/ItpReviewBanner';
 import { applyItpReviewFlag, talonItpNeedsReview } from '@/services/vehicleStatus';
 import { DocumentPhotoSection } from '@/components/DocumentPhotoSection';
@@ -59,12 +60,23 @@ import {
   withCodes,
   type DocumentCodes,
 } from '@/services/documentCodes';
-import { certificateProblem } from '@/services/ocr/certificate';
+import { certificateProblem, impossibleFields } from '@/services/ocr/certificate';
+import { certainDocumentType } from '@/services/ocr/certainType';
 import { toFileUri } from '@/services/fileUtils';
 import { cropImage } from '@/services/cropperBridge';
-import { isPdfFile, extractTextFromPdf } from '@/services/pdfExtractor';
+import { isPdfFile, readPdfText } from '@/services/pdfExtractor';
 import { loadPageBase64ForAi } from '@/services/pdfOcr';
-import { extractFieldsWithLlm } from '@/services/ocrLlmExtractor';
+import { readPageWithAi } from '@/services/documentAiReading';
+import {
+  EXPIRY_DATE_KEY,
+  ISSUE_DATE_KEY,
+  applyReading,
+  correctNote,
+  describeReading,
+  takeRead,
+  type FieldConflict,
+  type FormValues,
+} from '@/services/fieldReview';
 import { classifyDocument } from '@/services/aiClassifier';
 import { scanDocumentPages } from '@/services/documentScanner';
 import { saveImageAsPage, savePdfAsPage } from '@/services/documentPageStorage';
@@ -152,6 +164,33 @@ export default function EditDocumentScreen() {
   const [privateNotes, setPrivateNotes] = useState('');
   const [metadata, setMetadata] = useState<Record<string, string>>({});
   const [autoDelete, setAutoDelete] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<FieldConflict[]>([]);
+  // Completate de om acum: nicio citire nu le schimbă.
+  const typedRef = useRef(new Set<string>());
+  const typeChosenRef = useRef(false);
+  // Citirea durează secunde bune: la final contează formularul de atunci, nu cel de la apăsare.
+  const formRef = useRef<FormValues>({ metadata, issueDate, expiryDate });
+  formRef.current = { metadata, issueDate, expiryDate };
+
+  function setFormValues(values: FormValues) {
+    setMetadata(values.metadata);
+    setIssueDate(values.issueDate);
+    setExpiryDate(values.expiryDate);
+    expiryDateRef.current = values.expiryDate;
+  }
+
+  /** Golurile se completează; unde fișa are altceva, alege omul (`FieldReviewCard`). */
+  function showReading(readType: DocumentType, read: Parameters<typeof applyReading>[2]) {
+    const reading = applyReading(readType, formRef.current, read, typedRef.current);
+    setFormValues(reading.values);
+    setConflicts(reading.conflicts);
+  }
+
+  function acceptReadValues() {
+    setFormValues(takeRead({ values: formRef.current, conflicts }));
+    setNote(prev => correctNote(prev, conflicts));
+    setConflicts([]);
+  }
 
   // Pre-completează data expirării ITP din talonul vehiculului (dacă lipsește)
   useEffect(() => {
@@ -188,6 +227,14 @@ export default function EditDocumentScreen() {
         setPrivateNotes(d.private_notes ?? '');
         setMetadata(d.metadata ?? {});
         setAutoDelete(d.auto_delete ?? null);
+        // Fișe completate de versiuni mai vechi, cu valori care nu pot fi adevărate după ce scrie pe act.
+        if (d.ocr_text && impossibleFields(d.type, d.metadata, d.ocr_text).length > 0) {
+          const { metadata: read } = extractFieldsForType(d.type, d.ocr_text);
+          const stored = { metadata: d.metadata ?? {}, issueDate: '', expiryDate: '' };
+          const reading = applyReading(d.type, stored, { metadata: read });
+          setMetadata(reading.values.metadata);
+          setConflicts(reading.conflicts);
+        }
       })
       .catch(() => {})
       .finally(() => setLoadingDoc(false));
@@ -369,59 +416,31 @@ export default function EditDocumentScreen() {
 
       const firstPage = allPages[0];
       const pageUri = rotatedUris[firstPage.file_path] ?? toFileUri(firstPage.file_path);
-      let imageBase64 = await loadPageBase64ForAi(pageUri, type);
+      const ocrText = doc?.ocr_text ?? '';
 
-      // Re-classify documentul cu AI vision + textul OCR existent (dacă există).
-      // Trimitem și textul ca semnal suplimentar — pixtral-large bias spre
-      // header-ul vizual al documentului, dar textul OCR are deja structurarea
-      // [Concluzii]/[Diagnostic final] care identifică clar tipul.
-      // Pragul de auto-prompt 0.5 (sub el oricum nu confirmăm) — useful pentru
-      // cazuri în care classifier-ul e neîncrezător dar oferă semnal direcțional.
+      // Tipul se verifică doar când e îndoială: ales acum de om, sau confirmat de textul documentului,
+      // rămâne. Altfel AI-ul propunea „ITP" pentru un talon corect, din cauza tabelului de inspecții.
       let resolvedType: DocumentType = type;
-      // Privacy: pe remote fără consimțământ medical, excludem tipurile medicale
-      // din candidați ca reclasificarea să nu escaladeze la fluxul medical.
-      const classifyCandidates = await filterMedicalCandidatesForAi(undefined, entityLinks);
-      try {
-        const classify = await classifyDocument(
-          doc?.ocr_text ?? '',
-          imageBase64,
-          classifyCandidates
-        );
-        console.warn(
-          `[runAiImageAnalysis] classify: type=${classify.type} conf=${classify.confidence.toFixed(2)} current=${type} top3=${classify.top3.map(t => `${t.type}:${t.confidence.toFixed(2)}`).join(',')}`
-        );
-        if (classify.type !== 'altul' && classify.type !== type && classify.confidence >= 0.5) {
-          // classify.type vine din aiClassifier care returnează DOAR
-          // STANDARD_DOC_TYPES (niciodată `custom`) — vezi VALID_TYPES din
-          // aiClassifier.ts. Label-ul generic e safe aici.
-          const oldLabel = DOCUMENT_TYPE_LABELS[type] ?? type;
-          // ast-grep-ignore: no-document-type-labels-direct
-          const newLabel = DOCUMENT_TYPE_LABELS[classify.type] ?? classify.type;
-          const confLabel = `${Math.round(classify.confidence * 100)}%`;
-          const confirmed = await new Promise<boolean>(resolve => {
-            Alert.alert(
-              'Tip detectat diferit',
-              `AI a detectat că documentul e „${newLabel}" (${confLabel}), nu „${oldLabel}".\n\nSchimb tipul automat ca să extrag informațiile corecte?`,
-              [
-                { text: 'Păstrează „' + oldLabel + '"', onPress: () => resolve(false) },
-                { text: 'Schimbă în „' + newLabel + '"', onPress: () => resolve(true) },
-              ]
-            );
-          });
-          if (confirmed) {
-            resolvedType = classify.type;
-            setType(classify.type);
-            if (doc) {
-              await updateDocument(doc.id, { type: classify.type });
-              const refreshed = await getDocumentById(doc.id);
-              if (refreshed) setDoc(refreshed);
-            }
+      const typeIsSure =
+        typeChosenRef.current || type === 'custom' || detectDocumentType(ocrText) === type;
+      if (!typeIsSure) {
+        // Privacy: pe remote fără consimțământ medical, excludem tipurile medicale
+        // din candidați ca reclasificarea să nu escaladeze la fluxul medical.
+        const classifyCandidates = await filterMedicalCandidatesForAi(undefined, entityLinks);
+        try {
+          const classify = await classifyDocument(
+            ocrText,
+            await loadPageBase64ForAi(pageUri, type),
+            classifyCandidates
+          );
+          if (classify.type !== 'altul' && classify.type !== type && classify.confidence >= 0.5) {
+            resolvedType = await confirmType(classify.type);
           }
+        } catch (e) {
+          // silent-ai-catch-ok: reclasificarea e best-effort — la eșec continuăm cu
+          // tipul curent, iar extracția de mai jos surfacează erorile AI reale.
+          console.warn('[runAiImageAnalysis] classify failed:', e);
         }
-      } catch (e) {
-        // silent-ai-catch-ok: reclasificarea e best-effort — la eșec continuăm cu
-        // tipul curent, iar extracția de mai jos surfacează erorile AI reale.
-        console.warn('[runAiImageAnalysis] classify failed:', e);
       }
 
       // Reclasificarea poate schimba tipul într-unul sensibil (ex. buletin) —
@@ -435,45 +454,22 @@ export default function EditDocumentScreen() {
         }
       }
 
-      const ocrText = doc?.ocr_text ?? '';
-      // Reclasificarea poate aduce un tip „high detail" (talon/ITP): reîncarcă
-      // imaginea la profilul lui, ștampila ITP nu se citește la 1280px.
-      if (resolvedType !== type) {
-        imageBase64 = (await loadPageBase64ForAi(pageUri, resolvedType)) ?? imageBase64;
-      }
-      const extracted = await extractFieldsWithLlm(resolvedType, ocrText, imageBase64);
-      if (Object.keys(extracted.metadata).length > 0)
-        setMetadata(prev => ({ ...extracted.metadata, ...prev }));
-      // Pentru tipuri fără expirare (certificate stare civilă, diplome, acte
-      // proprietate, etc.) ignorăm orice expiry_date pe care AI l-ar fi
-      // extras — nu vrem reminder fals pe documente permanente.
-      if (extracted.expiry_date && !NO_EXPIRY_DOC_TYPES.has(resolvedType)) {
-        setExpiryDate(extracted.expiry_date);
-        expiryDateRef.current = extracted.expiry_date;
-      }
-      if (extracted.issue_date) setIssueDate(extracted.issue_date);
+      const extracted = await readPageWithAi({ type: resolvedType, uri: pageUri, ocrText });
+      showReading(resolvedType, extracted);
       if (extracted.note) setNote(extracted.note);
-      if (extracted.ocr_text && doc) {
+      if (extracted.ocr_text && extracted.ocr_text !== ocrText && doc) {
         await setDocumentOcrText(doc.id, extracted.ocr_text);
         const refreshed = await getDocumentById(doc.id);
         if (refreshed) setDoc(refreshed);
-      } else if (doc) {
-        // AI nu a returnat ocr_text — afișează diagnostic clar (vezi log Metro
-        // pentru detalii: răspuns brut, lungime).
-        Alert.alert(
-          'AI nu a returnat transcrierea',
-          `Câmpurile structurate s-au completat, dar AI nu a inclus „Text complet (OCR)" în răspuns.\n\nDetalii (în logul Metro):\n- note: ${extracted.note?.length ?? 0} char\n- metadata: ${Object.keys(extracted.metadata).length} câmpuri\n- ocr_text: lipsește\n\nPoți apăsa „🔍 Citește textul" din secțiunea „Poze / scan" ca să citești textul pe telefon.`
-        );
       }
       setAiOcrApplied(true);
 
-      // Talon fără expiry detectat → AI n-a putut citi sigur ștampila ITP.
-      // Avertizează userul să completeze manual.
+      // Ștampila ITP n-a putut fi citită sigur: data o completează omul.
       if (resolvedType === 'talon' && !extracted.expiry_date) {
-        const warning =
-          extracted.metadata.itp_warning ??
-          'Nu am putut detecta cu certitudine data expirării ITP de pe ștampila talonului. Verifică talonul și completează manual data în câmpul „Expiră".';
-        Alert.alert('Data ITP necesită completare manuală', warning);
+        Alert.alert(
+          'Data ITP necesită verificare',
+          'Nu am putut citi sigur data de pe ultima ștampilă ITP. Compară câmpul „Scadență ITP" cu talonul.'
+        );
       }
     } catch (e) {
       // Prin helperul comun: adaugă butonul „Deschide ghidul" când mesajul
@@ -483,6 +479,31 @@ export default function EditDocumentScreen() {
     } finally {
       setLlmFieldLoading(false);
     }
+  }
+
+  /** Întreabă înainte de a schimba tipul din fișă; întoarce tipul rămas. */
+  async function confirmType(detected: DocumentType): Promise<DocumentType> {
+    const oldLabel = getDocumentLabel(
+      { type, custom_type_id: customTypeId ?? undefined },
+      customTypes
+    );
+    // Clasificatorul și textul întorc doar tipuri standard, niciodată `custom`.
+    const newLabel = DOCUMENT_TYPE_LABELS[detected] ?? detected;
+    const change = await new Promise<boolean>(resolve => {
+      Alert.alert(
+        'Pare alt tip de document',
+        `În fișă e „${oldLabel}", dar documentul pare „${newLabel}". Tipul decide ce câmpuri se completează.`,
+        [
+          { text: `Păstrează „${oldLabel}"`, onPress: () => resolve(false) },
+          { text: `Schimbă în „${newLabel}"`, onPress: () => resolve(true) },
+        ]
+      );
+    });
+    if (!change) return type;
+    setType(detected);
+    setCustomTypeId(null);
+    typeChosenRef.current = true;
+    return detected;
   }
 
   /** Galerie / Din Fișiere → ajustare margini, apoi salvare ca pagină.
@@ -622,15 +643,19 @@ export default function EditDocumentScreen() {
       setDoc(updated);
       if (updated) {
         setType(updated.type);
-        if (updated.issue_date) setIssueDate(updated.issue_date);
-        if (updated.expiry_date) {
-          setExpiryDate(updated.expiry_date);
-          expiryDateRef.current = updated.expiry_date;
-        }
-        if (!note && updated.note) setNote(updated.note);
+        setNote(prev => prev || (updated.note ?? ''));
         // Din formular rămâne ce a scris omul; doar valorile din codul QR / de bare îl corectează.
-        const exact = withCodes(finalType, { metadata: {} }, codes).metadata;
-        setMetadata(prev => ({ ...updated.metadata, ...prev, ...exact }));
+        const exact = withCodes(finalType, { metadata: {} }, codes);
+        const { values } = applyReading(finalType, formRef.current, {
+          metadata: updated.metadata ?? {},
+          issue_date: updated.issue_date,
+          expiry_date: updated.expiry_date,
+        });
+        setFormValues({
+          metadata: { ...values.metadata, ...exact.metadata },
+          issueDate: values.issueDate,
+          expiryDate: exact.expiry_date ?? values.expiryDate,
+        });
       }
       if (rotated) showStraightenedPhotos();
     } catch {
@@ -654,8 +679,9 @@ export default function EditDocumentScreen() {
         try {
           pageCodes.push(await readDocumentCodes(page.file_path));
           if (isPdfFile(page.file_path)) {
-            const pdfText = await extractTextFromPdf(toFileUri(page.file_path));
-            if (pdfText.trim()) texts.push(pdfText);
+            const pdf = await readPdfText(toFileUri(page.file_path));
+            if (pdf.text.trim()) texts.push(pdf.text);
+            if (pdf.layoutText) layouts.push(pdf.layoutText);
           } else {
             const { text, layoutText, rotated } = await ocrWithAutoRotate(
               page.file_path,
@@ -681,77 +707,49 @@ export default function EditDocumentScreen() {
         return;
       }
 
+      // Tipul din fișă rămâne, dacă documentul nu spune sigur altceva; se ghicește doar la „Altele".
+      const detected =
+        type === 'altul'
+          ? codes.policy
+            ? 'rca'
+            : detectDocumentType(combinedText)
+          : certainDocumentType(combinedText);
+      const keepType = typeChosenRef.current || type === 'custom' || !detected || detected === type;
+      const readType = keepType ? type : await confirmType(detected);
+
       const info = extractDocumentInfo(combinedText);
-      const detectedType = codes.policy ? 'rca' : detectDocumentType(combinedText);
-      const typeChanged =
-        detectedType &&
-        detectedType !== 'altul' &&
-        detectedType !== 'custom' &&
-        detectedType !== doc?.type;
-      const effectiveType = (typeChanged ? detectedType : doc?.type) ?? 'altul';
       const extracted = withCodes(
-        effectiveType,
-        extractFieldsForType(effectiveType, combinedText, layouts.join('\n')),
+        readType,
+        extractFieldsForType(readType, combinedText, layouts.join('\n')),
         codes
       );
-      const { issue_date: newIssue, expiry_date: newExpiry } = datesFor(
-        effectiveType,
-        extracted,
-        info
-      );
+      const read = { ...extracted, ...datesFor(readType, extracted, info) };
+      const summary = isCarPaper(readType) ? '' : formatOcrSummary(combinedText, info);
+      const found = describeReading(readType, read);
+      const preview = `${combinedText.slice(0, 400)}${combinedText.length > 400 ? '…' : ''}`;
 
-      const summary = isCarPaper(effectiveType) ? '' : formatOcrSummary(combinedText, info);
-
-      const found: string[] = [];
-      Object.entries(extracted.metadata)
-        .slice(0, 5)
-        .forEach(([, v]) => found.push(`• ${v}`));
-      if (newExpiry) found.push(`📅 Expiră: ${newExpiry}`);
-      if (newIssue) found.push(`📅 Emis: ${newIssue}`);
-
-      const pageLabel = `${allPages.length} ${allPages.length === 1 ? 'pagină' : 'pagini'}`;
-      const typeNote = typeChanged ? `\n\n📋 Tip detectat: ${effectiveType}` : '';
-      const message =
+      Alert.alert(
+        'Text citit',
         found.length > 0
-          ? `Găsit din ${pageLabel}:${typeNote}\n\n${found.join('\n')}`
-          : `Text extras din ${pageLabel}:${typeNote}\n\n${combinedText.slice(0, 400)}${combinedText.length > 400 ? '…' : ''}`;
-
-      Alert.alert('Procesare OCR', message, [
-        { text: 'Închide', style: 'cancel' },
-        found.length > 0 || typeChanged
-          ? {
-              text: typeChanged
-                ? `Aplică (schimbă tipul în ${effectiveType})`
-                : 'Aplică pe document',
-              onPress: async () => {
-                if (typeChanged) setType(effectiveType as DocumentType);
-                if (newExpiry) {
-                  setExpiryDate(newExpiry);
-                  expiryDateRef.current = newExpiry;
-                }
-                if (newIssue) setIssueDate(newIssue);
-                if (!note && summary) setNote(summary);
-                // Talon, CIV, RCA: citite după cod, deci corectează și ce era completat greșit.
-                const exact = isCarPaper(effectiveType);
-                setMetadata(prev =>
-                  exact ? { ...prev, ...extracted.metadata } : { ...extracted.metadata, ...prev }
-                );
-                await setDocumentOcrText(doc!.id, combinedText);
-                const updated = await getDocumentById(doc!.id);
-                setDoc(updated);
-                Alert.alert('Aplicat', 'Datele OCR au fost completate în formular.');
-              },
-            }
-          : {
-              text: 'Copiază în notă',
-              onPress: async () => {
-                setNote(combinedText.slice(0, 500));
-                await setDocumentOcrText(doc!.id, combinedText);
-                const updated = await getDocumentById(doc!.id);
-                setDoc(updated);
-              },
+          ? found.join('\n')
+          : `Nu am recunoscut câmpuri. Textul începe cu:\n\n${preview}`,
+        [
+          { text: 'Închide', style: 'cancel' },
+          {
+            text: found.length > 0 ? 'Completează fișa' : 'Copiază în notă',
+            onPress: async () => {
+              if (found.length > 0) {
+                showReading(readType, read);
+                if (summary) setNote(prev => prev || summary);
+              } else {
+                setNote(prev => prev || combinedText.slice(0, 500));
+              }
+              await setDocumentOcrText(doc!.id, combinedText);
+              setDoc(await getDocumentById(doc!.id));
             },
-      ]);
+          },
+        ]
+      );
     } catch (e) {
       Alert.alert('Eroare OCR', e instanceof Error ? e.message : 'Eroare la procesare');
     } finally {
@@ -976,6 +974,12 @@ export default function EditDocumentScreen() {
           </View>
         )}
 
+        <FieldReviewCard
+          conflicts={conflicts}
+          onUseRead={acceptReadValues}
+          onKeepCurrent={() => setConflicts([])}
+        />
+
         {/* 2. TIP DOCUMENT */}
         <DocTypePicker
           scheme={scheme}
@@ -986,11 +990,15 @@ export default function EditDocumentScreen() {
           expanded={typePickerVisible}
           onToggleExpanded={() => setTypePickerVisible(v => !v)}
           onSelectStandard={value => {
+            typeChosenRef.current = true;
+            setConflicts([]);
             setType(value);
             setCustomTypeId(null);
             setTypePickerVisible(false);
           }}
           onSelectCustom={id => {
+            typeChosenRef.current = true;
+            setConflicts([]);
             setType('custom');
             setCustomTypeId(id);
             setTypePickerVisible(false);
@@ -1013,14 +1021,22 @@ export default function EditDocumentScreen() {
           type={type}
           metadata={metadata}
           editable={!saving}
-          onChange={(key, value) => setMetadata(prev => ({ ...prev, [key]: value }))}
+          onChange={(key, value) => {
+            typedRef.current.add(key);
+            setConflicts(prev => prev.filter(c => c.key !== key));
+            setMetadata(prev => ({ ...prev, [key]: value }));
+          }}
         />
 
         {/* 5. DATE */}
         <DatePickerField
           label="Data emisiune (opțional)"
           value={issueDate}
-          onChange={setIssueDate}
+          onChange={v => {
+            typedRef.current.add(ISSUE_DATE_KEY);
+            setConflicts(prev => prev.filter(c => c.key !== ISSUE_DATE_KEY));
+            setIssueDate(v);
+          }}
           disabled={saving}
         />
         {!NO_EXPIRY_DOC_TYPES.has(type) && (
@@ -1028,6 +1044,8 @@ export default function EditDocumentScreen() {
             label={EXPIRY_FIELD_LABEL[type] ?? 'Data expirare (opțional)'}
             value={expiryDate}
             onChange={v => {
+              typedRef.current.add(EXPIRY_DATE_KEY);
+              setConflicts(prev => prev.filter(c => c.key !== EXPIRY_DATE_KEY));
               expiryDateRef.current = v;
               setExpiryDate(v);
               setConfirmedItpDate(v);

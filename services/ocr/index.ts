@@ -49,14 +49,15 @@ import {
   extractAsigurareProf,
 } from './business';
 import { extractStingator, extractGeneric } from './misc';
+import { validUntil } from './utils';
 
 // Re-exporturi pentru codul care le importa direct
 export type { ExtractResult } from './types';
 export { isKnownUtilitySupplier } from './suppliers';
 
 /**
- * @param layoutText același document așezat pe rânduri după poziție (`reconstructLayout`), pentru
- *   rubricile pe care textul brut le desparte de valoare
+ * @param layoutText același document așezat pe rânduri după poziție (`reconstructLayout`): completează
+ *   ce textul brut a despărțit, când OCR-ul citește întâi toate etichetele și apoi toate valorile
  */
 export function extractFieldsForType(
   type: DocumentType | string,
@@ -64,6 +65,13 @@ export function extractFieldsForType(
   layoutText = ''
 ): ExtractResult {
   const result = extractFieldsForTypeInner(type, text, layoutText);
+  if (layoutText && !isVehicleCertificate(type)) {
+    const laidOut = extractFieldsForTypeInner(type, layoutText, '');
+    result.metadata = { ...laidOut.metadata, ...result.metadata };
+    result.issue_date ??= laidOut.issue_date;
+    result.expiry_date ??= laidOut.expiry_date;
+  }
+  result.expiry_date ??= validUntil(text) ?? validUntil(layoutText);
   // Safety net: tipurile fără expirare nu trebuie să capete expiry_date —
   // chiar dacă regex-ul a prins o dată în document.
   if (NO_EXPIRY_DOC_TYPES.has(type as DocumentType)) {
@@ -145,12 +153,15 @@ function extractFieldsForTypeInner(
   }
 }
 
+const CAR_PAPERS: ReadonlySet<string> = new Set(['rca', 'casco', 'itp', 'vigneta']);
+
 /**
  * Actele mașinii au datele la locuri fixe (rubrici, perioada poliței). Ghicitul generic din
- * `extractDocumentInfo` greșește la ele: ia ITP-ul drept emitere sau ultima dată din text drept expirare.
+ * `extractDocumentInfo` greșește la ele: ia ITP-ul drept emitere sau ultima dată din text drept
+ * expirare (pe CASCO, scadența ultimei rate).
  */
 export function isCarPaper(type: DocumentType | string): boolean {
-  return type === 'rca' || isVehicleCertificate(type);
+  return CAR_PAPERS.has(type) || isVehicleCertificate(type);
 }
 
 /** Datele de pus în fișă: cele citite de extractorul tipului, altfel cele ghicite, unde are sens. */

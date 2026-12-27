@@ -2,7 +2,12 @@ import TextRecognition from '@react-native-ml-kit/text-recognition';
 import type { TextBlock } from '@react-native-ml-kit/text-recognition';
 import type { DocumentType } from '@/types';
 import { isLocalFuelPrice, reconcileFuelAmounts } from './ocr/fuelAmounts';
+import { certainDocumentType } from './ocr/certainType';
+import { findCnp } from './ocr/cnp';
+import { todayIso } from './localDate';
 import { amountAfter, amountBeforeCurrency, normalizeAmount } from './ocr/money';
+import { readMrz } from './ocr/mrz';
+import { foldDiacritics } from './ocr/text';
 
 export type { TextBlock };
 
@@ -301,13 +306,6 @@ export function extractInvoiceInfo(text: string): InvoiceInfo {
   return result;
 }
 
-export function extractPlateNumber(text: string): string | undefined {
-  // Format RO: BB-12-ABC, B-123-ABC, B 123 ABC
-  const plateMatch = text.match(/\b([A-Z]{1,2})\s*[-]?\s*(\d{2,3})\s*[-]?\s*([A-Z]{1,3})\b/);
-  if (plateMatch) return `${plateMatch[1]}-${plateMatch[2]}-${plateMatch[3]}`;
-  return undefined;
-}
-
 export interface DocumentInfo {
   cnp?: string; // 13 cifre
   birth_date?: string; // format AAAA-LL-ZZ (derivat din CNP)
@@ -342,62 +340,6 @@ export function extractDobFromCnp(cnp: string): string | undefined {
   return `${year}-${ll}-${zz}`;
 }
 
-interface MrzData {
-  dob?: string; // AAAA-LL-ZZ
-  expiry?: string; // AAAA-LL-ZZ
-  documentNumber?: string;
-}
-
-function parseMrz(text: string): MrzData {
-  const result: MrzData = {};
-
-  // Convertire YYMMDD → AAAA-LL-ZZ
-  function mrzDateToIso(yymmdd: string): string {
-    const yy = parseInt(yymmdd.slice(0, 2), 10);
-    const mm = yymmdd.slice(2, 4);
-    const dd = yymmdd.slice(4, 6);
-    // Heuristică: dacă yy > 50 → 1900s, altfel 2000s
-    // (buletine emise acum au expiry max 2031–2035, deci yy=31..35 → 2000s)
-    const year = yy > 50 ? 1900 + yy : 2000 + yy;
-    return `${year}-${mm}-${dd}`;
-  }
-
-  // MRZ: linii de 20+ caractere conținând doar litere mari, cifre și '<'
-  const mrzLines = text
-    .split('\n')
-    .map(l => l.replace(/\s/g, ''))
-    .filter(l => /^[A-Z0-9<]{20,}$/.test(l));
-
-  for (const line of mrzLines) {
-    // Pattern MRZ linia 2: YYMMDD urmat de cifră check, gen M/F/<, YYMMDD urmat de cifră check
-    const mrzMatch = line.match(/(\d{6})[0-9M]([MF<])(\d{6})[0-9]/);
-    if (mrzMatch) {
-      result.dob = mrzDateToIso(mrzMatch[1]);
-      result.expiry = mrzDateToIso(mrzMatch[3]);
-      break;
-    }
-
-    // Fallback: 2+ secvențe de 6 cifre în linie MRZ → probabil DOB și expiry
-    const dateMatches = [...line.matchAll(/(\d{6})/g)];
-    if (dateMatches.length >= 2) {
-      for (const m of dateMatches) {
-        const mm = parseInt(m[1].slice(2, 4), 10);
-        if (mm >= 1 && mm <= 12) {
-          if (!result.dob) {
-            result.dob = mrzDateToIso(m[1]);
-          } else if (!result.expiry) {
-            result.expiry = mrzDateToIso(m[1]);
-            break;
-          }
-        }
-      }
-      if (result.dob && result.expiry) break;
-    }
-  }
-
-  return result;
-}
-
 /**
  * Extrage informații din text OCR al unui document românesc (buletin, pașaport, etc.)
  */
@@ -409,15 +351,15 @@ export function extractDocumentInfo(text: string): DocumentInfo {
     .filter(Boolean);
 
   // Parsare MRZ — sursă de adevăr pentru DOB și expiry pe buletin
-  const mrz = parseMrz(text);
+  const mrz = readMrz(text);
   // Pre-populăm expiry din MRZ dacă disponibil
-  if (mrz.expiry) result.expiry_date = mrz.expiry;
+  if (mrz) result.expiry_date = mrz.expiryDate;
 
-  // CNP: exact 13 cifre consecutive
-  const cnpMatch = text.match(/\b([1-9]\d{12})\b/);
-  if (cnpMatch) {
-    result.cnp = cnpMatch[1];
-    result.birth_date = extractDobFromCnp(cnpMatch[1]);
+  // Cu cifra de control verificată: un CNP citit greșit ar da și o dată de naștere greșită.
+  const cnp = findCnp(text) ?? mrz?.cnp;
+  if (cnp) {
+    result.cnp = cnp;
+    result.birth_date = extractDobFromCnp(cnp);
   }
 
   // Adresă domiciliu (prezentă pe unele CI-uri): caută după keyword "Domiciliu" sau "Adresă"
@@ -460,13 +402,13 @@ export function extractDocumentInfo(text: string): DocumentInfo {
       }
     }
   }
-  // Fallback: dacă nu s-a găsit expiry prin keywords și nici MRZ, ia ULTIMA dată din document
+  // Fallback: dacă nu s-a găsit expiry prin keywords și nici MRZ, ia ULTIMA dată din document. Doar una
+  // viitoare: data semnării unui contract nu e expirarea lui.
   if (!result.expiry_date) {
     const allDates = [...text.matchAll(/(\d{2})[.\/\-](\d{2})[.\/\-](\d{4})/g)];
-    if (allDates.length > 0) {
-      const last = allDates[allDates.length - 1];
-      result.expiry_date = `${last[3]}-${last[2]}-${last[1]}`;
-    }
+    const last = allDates[allDates.length - 1];
+    const iso = last && `${last[3]}-${last[2]}-${last[1]}`;
+    if (iso && iso > todayIso()) result.expiry_date = iso;
   }
 
   // Data emitere: "Eliberat la", "Data emiterii", "Date of issue".
@@ -502,7 +444,11 @@ export function extractDocumentInfo(text: string): DocumentInfo {
     // un buletin de analize (fără MRZ, cu o singură altă dată consumată ca
     // expiry) cădea pe data nașterii ca issue_date.
     const candidates = uniqueDates.filter(
-      d => d !== result.expiry_date && d !== mrz.dob && d !== result.birth_date
+      d =>
+        d <= todayIso() &&
+        d !== result.expiry_date &&
+        d !== mrz?.birthDate &&
+        d !== result.birth_date
     );
     if (candidates.length > 0) {
       // Ia cea mai recentă dată dintre candidați (probabil data emiterii)
@@ -510,7 +456,7 @@ export function extractDocumentInfo(text: string): DocumentInfo {
     } else if (uniqueDates.length >= 2) {
       // Fallback final: penultima dată (diferită de expiry și de data nașterii)
       const nonExpiry = uniqueDates.filter(
-        d => d !== result.expiry_date && d !== result.birth_date
+        d => d <= todayIso() && d !== result.expiry_date && d !== result.birth_date
       );
       if (nonExpiry.length > 0) result.issue_date = nonExpiry[nonExpiry.length - 1];
     }
@@ -558,7 +504,10 @@ export function extractDocumentInfo(text: string): DocumentInfo {
  * Returnează tipul detectat sau null dacă nu e sigur.
  */
 export function detectDocumentType(text: string): DocumentType | null {
-  const t = text.toLowerCase();
+  const certain = certainDocumentType(text);
+  if (certain) return certain;
+
+  const t = foldDiacritics(text).toLowerCase();
 
   // ── Medical documents (verificate ÎNTÂI — titlul medical are prioritate
   //    asupra cuvintelor administrative gen „contract" care apar pe scrisori
@@ -602,26 +551,43 @@ export function detectDocumentType(text: string): DocumentType | null {
     return 'vaccin_persoana';
   }
 
+  // ── Contract: titlul de la început de rând, înaintea actelor pe care le pomenește (buletinul
+  //    părților, factura, garanția). Mențiunea „Contract/convenție Nr X" nu e un titlu ─────────
+  if (/act de proprietate|contract de v[âa]nzare[-\s]cump[aă]rare/.test(t))
+    return 'act_proprietate';
+  if (
+    /(^|\n)\s*contract\s+(de\s+)?(prest[aă]ri serv|[îi]nchiriere|chirie|v[âa]nzare|cump[aă]rare|servicii|munc[aă]|colaborare|comodat|mandat|consign[aă])/.test(
+      t
+    )
+  )
+    return 'contract';
+
   // ── Vehicul ───────────────────────────────────────────────────────────────
+  // PAD-ul e și el o „asigurare obligatorie": a locuinței, nu a mașinii.
+  if (/dezastrelor naturale|obligatorie a locuint|polit[iae]+ pad\b/.test(t)) return 'pad';
   if (/asigurare.*obligatorie|r\.c\.a\.|asigurare rca|\brca\b/.test(t)) return 'rca';
   if (/\bcasco\b/.test(t)) return 'casco';
-  if (/inspec[tț]ie tehnic[aă]|inspec[tț]ie periodic[aă]|\bitp\b/.test(t)) return 'itp';
-  if (/vignet[aă]|rovinieta/.test(t)) return 'vigneta';
-  if (/carte de identitate a vehiculului|\bciv\b/.test(t)) return 'carte_auto';
-  // Talonul real scrie „CERTIFICATUL DE ÎNMATRICULARE" (cu articol) — `certificatul
-  // de` NU se potrivea pe `certificat de` lipit. Acceptăm și forma articulată, plus
-  // varianta cu diacritice pierdute la OCR (î→i). Fără vision (model local), asta e
-  // singura cale prin care talonul se detectează offline.
-  if (/\btalon\b|certificat(?:ul)? de [îi]nmatriculare/.test(t)) return 'talon';
+  // Raportul ITP trece și numărul certificatului de înmatriculare; talonul are tabelul de inspecții.
+  if (/raport de inspectie/.test(t)) return 'itp';
+  if (/cart(?:e|ea) de identitate a vehiculului|\bciv\b/.test(t)) return 'carte_auto';
+  // „Talon de plată" e partea detașabilă a unei facturi. Fără vision (model local), asta e singura cale
+  // prin care talonul se detectează offline.
+  if (/certificat\S{0,3} de inmatriculare|\btalon\b(?!\s+de\s+plata)/.test(t)) return 'talon';
+  if (/inspectie tehnica|inspectie periodica|\bitp\b/.test(t)) return 'itp';
+  if (/vigneta|rovi(?:g?n)i?eta/.test(t)) return 'vigneta';
 
   // ── Persoană (acte identitate) ────────────────────────────────────────────
-  if (/carte de identitate|buletin de identitate|c\.i\.|identity card/.test(t)) return 'buletin';
-  if (/pa[sş]aport|passport/.test(t)) return 'pasaport';
+  // Buletinul e pomenit pe facturi, cereri și contracte („identificat cu C.I. seria…").
+  if (
+    /identity card|carte d.identite/.test(t) ||
+    (/carte de identitate|buletin de identitate/.test(t) &&
+      !/factura|contract|cerere|declarat|procura|adeverint|proces.verbal/.test(t))
+  )
+    return 'buletin';
+  if (/pasaport|passport/.test(t)) return 'pasaport';
   if (/permis de conducere|driving licen[sc]e/.test(t)) return 'permis_auto';
 
   // ── Proprietate ───────────────────────────────────────────────────────────
-  if (/act de proprietate|contract de v[âa]nzare[\-\s]cump[aă]rare/.test(t))
-    return 'act_proprietate';
   if (/num[aă]r cadastral|extras de carte funciar[aă]/.test(t)) return 'cadastru';
   if (/asigurare.*dezastre|politi[aă] pad|\bpad\b/.test(t)) return 'pad';
   if (/impozit.*proprietate|tax.*property/.test(t)) return 'impozit_proprietate';
@@ -629,17 +595,6 @@ export function detectDocumentType(text: string): DocumentType | null {
   // ── Facturi/bonuri ────────────────────────────────────────────────────────
   if (/factur[aă]|invoice/.test(t)) return 'factura';
   if (/bon fiscal|chitant[aă]|receipt/.test(t)) return 'bon_cumparaturi';
-
-  // ── Contract (STRICT — necesită titlu central + indicator de tip contract,
-  //    NU doar mențiunea cuvântului „contract" undeva în text. Asta evită
-  //    fals pozitive pe documente medicale CNAS care au „Contract/convenție
-  //    Nr X" ca referință administrativă) ─────────────────────────────────────
-  if (
-    /(^|\n)\s*contract\s+(de\s+)?(prest[aă]ri serv|[îi]nchiriere|chirie|v[âa]nzare|cump[aă]rare|servicii|munc[aă]|colaborare|comodat|mandat|consign[aă])/.test(
-      t
-    )
-  )
-    return 'contract';
 
   if (/garantie|garan[tț]ie|warranty|certificat de garan[tț]ie/.test(t)) return 'garantie';
   if (/bilet|ticket|boarding pass/.test(t)) return 'bilet';

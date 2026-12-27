@@ -9,7 +9,10 @@
  */
 
 import { sendAiRequest, sendAiRequestWithImage } from './aiProvider';
-import { detectDocumentType, extractPlateNumber, extractUtilityInvoiceInfo } from './ocr';
+import { detectDocumentType, extractUtilityInvoiceInfo } from './ocr';
+import { certainDocumentType } from './ocr/certainType';
+import { dropUngrounded, isDateInText, isExpiryFromText } from './ocr/grounding';
+import { extractPlateNumber } from './ocr/plate';
 import type { DocumentType, EntityType, UtilityType } from '@/types';
 import {
   DOCUMENT_TYPE_LABELS,
@@ -419,7 +422,7 @@ talon: Talonul românesc respectă formatul EU (Directiva 1999/37/CE) — fiecar
   - itp_expiry_date="ZZ.LL.AAAA" — data celei mai recente ștampile RAR din tabelul „INSPECȚII TEHNICE PERIODICE" (vezi „REGULI DATE")
   - category="M1" — câmpul **J** „Categoria vehiculului" (M1=autoturism, M2/M3=transport persoane, N1=utilitară ≤3.5t, N2=3.5-12t, N3≥12t, L3e=motocicletă, L7e=cvadriciclu, O=remorcă)
   - data_prima_inmatriculare="15.03.2016" — câmpul **B** „Data primei înmatriculări a vehiculului" (ZZ.LL.AAAA). NU folosi **I** (înmatricularea curentă) și nici **I.1** (emiterea certificatului), care pe o mașină cumpărată second-hand sau adusă din altă țară sunt mai noi.
-  - an_fabricatie="2016" — doar dacă scrie explicit „ANUL FABRICAȚIEI"; altfel anul din câmpul **B**. NU îl deduce din VIN.
+  - an_fabricatie — NU e tipărit pe talon: omite cheia.
   - serie_civ="K123456" — seria cărții de identitate a vehiculului: câmpul **Y**, DOAR pe taloanele vechi (o literă + 6 cifre). Talonul nou nu o are: „Numărul certificatului: C01234567J" NU e seria CIV. Dacă nu există câmpul Y, omite cheia.
   - combustibil="Benzină" — câmpul **P.3** „Tipul de combustibil sau sursa de energie" (Benzină / Motorină / GPL / Electric / Hibrid / Hidrogen)
   - cilindree_cm3="1498" — câmpul **P.1** „Capacitatea cilindrică (cm³)". Doar cifre, fără unitate.
@@ -432,7 +435,7 @@ carte_auto: CIV-ul (Cartea de Identitate a Vehiculului) folosește aceleași cod
   - vin="WVWZZZ1JZ3W386752" — câmpul **E** „Numărul de identificare al vehiculului" / „NIV" (17 caractere, fără I/O/Q)
   - marca="VOLKSWAGEN" — câmpul **D.1** „Marca"
   - model="GOLF" — câmpul **D.2** „Tipul" / **D.3** „Denumirea comercială"
-  - an_fabricatie="2020" — câmpul „ANUL FABRICAȚIEI". NU îl deduce din VIN.
+  - an_fabricatie — anul (4 cifre) tipărit la „ANUL FABRICAȚIEI". Dacă nu apare, omite cheia; NU îl deduce din VIN.
   - serie_civ="K123456" — seria cărții de identitate, tipărită lângă codul de bare (o literă + 6 cifre)
   - category="M1" — câmpul **J** „Categoria"
   - combustibil="Benzină" — câmpul **P.3** „Tipul de combustibil"
@@ -586,12 +589,22 @@ Răspunde DOAR cu JSON, fără text suplimentar.`;
   }
 
   const parsed = parseAiResponse(rawResponse, entities, indexToId);
+  if (!imageBase64) keepOnlyWhatIsInText(parsed, `${ocrText}\n${rawText}`);
+  const certain = certainDocumentType(rawText) ?? certainDocumentType(ocrText);
+  if (certain) parsed.documentType = certain;
   const docType = parsed.documentType ?? detectDocumentType(ocrText) ?? undefined;
   return augmentWithPlateMatch(
     { ...parsed, ...reconcileWithText(docType, [rawText, ocrText], parsed) },
     ocrText,
     entities
   );
+}
+
+/** Fără poză, AI-ul nu poate ști mai mult decât textul: restul e copiat din exemple sau inventat. */
+function keepOnlyWhatIsInText(result: AiOcrResult, text: string): void {
+  result.fields = dropUngrounded(result.fields, text);
+  if (result.issueDate && !isDateInText(result.issueDate, text)) delete result.issueDate;
+  if (result.expiryDate && !isExpiryFromText(result.expiryDate, text)) delete result.expiryDate;
 }
 
 /**
