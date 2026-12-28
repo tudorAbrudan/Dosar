@@ -16,4 +16,6 @@ divergat de cea din editare (doar ea citea textul din PDF-ul adăugat).
 cale de modificare: editarea. `DocumentPhotoSection` cu `isEditing={false}` nu acceptă handlere de
 editare (eroare de tip).
 
+Și acțiunile care rescriu date ale documentului (ex. re-extragerea AI) stau în editare.
+
 **Aplicabil:** `app/(tabs)/documente/[id].tsx`, orice ecran de detaliu cu un ecran de editare separat.
