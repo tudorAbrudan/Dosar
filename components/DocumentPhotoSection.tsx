@@ -1,5 +1,5 @@
 /**
- * Secțiunea „Fotografii + OCR" din ecranele documente (add/edit/[id]).
+ * Secțiunea „Fotografii + OCR" din ecranele documente (add/edit; [id] doar le afișează).
  * Orchestrator pentru DocumentPhotoPage (per pagină) + DocumentOcrTextSection
  * (text OCR colapsabil).
  */
@@ -16,32 +16,42 @@ export interface PhotoPage {
   uri: string;
 }
 
-interface Props {
+/** Ecranul de vizualizare (`isEditing={false}`) nu poate primi nicio acțiune care schimbă documentul. */
+type EditingProps =
+  | {
+      isEditing?: true;
+      ocrLoading?: boolean;
+      onAddPage: () => void;
+      onRotate: (pageId: string, degrees: number) => void;
+      onDelete: (pageId: string) => void;
+      /** Fără el, butonul „Citește textul" lipsește. */
+      onRunOcr?: () => void;
+      onReorderPage?: (fromIndex: number, toIndex: number) => void;
+      onOcrTextSave?: (text: string) => Promise<void>;
+    }
+  | {
+      isEditing: false;
+      ocrLoading?: never;
+      onAddPage?: never;
+      onRotate?: never;
+      onDelete?: never;
+      onRunOcr?: never;
+      onReorderPage?: never;
+      onOcrTextSave?: never;
+    };
+
+type Props = EditingProps & {
   pages: PhotoPage[];
-  ocrLoading?: boolean;
   ocrText?: string;
-  isEditing?: boolean;
-  /** Arată rândul „+ Adaugă fișier / OCR" independent de `isEditing`.
-   *  Implicit = isEditing (add/edit.tsx). [id].tsx e read-only pentru
-   *  paginile existente (isEditing=false) dar tot poate atașa una nouă. */
-  canAddPage?: boolean;
   refreshKey?: number;
-  onAddPage: () => void;
-  onRotate: (pageId: string, degrees: number) => void;
-  onDelete: (pageId: string) => void;
-  /** Fără el, butonul „Citește textul" lipsește: citirea schimbă fișa, deci ține de editare. */
-  onRunOcr?: () => void;
   onFullscreen: (uri: string) => void;
-  onReorderPage?: (fromIndex: number, toIndex: number) => void;
-  onOcrTextSave?: (text: string) => Promise<void>;
-}
+};
 
 export function DocumentPhotoSection({
   pages,
   ocrLoading = false,
   ocrText,
   isEditing = true,
-  canAddPage = isEditing,
   refreshKey,
   onAddPage,
   onRotate,
@@ -73,7 +83,7 @@ export function DocumentPhotoSection({
         />
       ))}
 
-      {canAddPage && (
+      {isEditing && (
         <View style={styles.actionsRow}>
           <Pressable style={styles.actionBtn} onPress={onAddPage}>
             <Text style={styles.actionBtnText}>

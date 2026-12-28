@@ -543,10 +543,21 @@ export default function EditDocumentScreen() {
   async function saveAndAddPdf(uri: string) {
     if (!doc) return;
     try {
-      const { relativePath } = await savePdfAsPage(uri);
+      const { localPath, relativePath } = await savePdfAsPage(uri);
       await attachFileToDocument(doc.id, relativePath);
-      const updated = await getDocumentById(doc.id);
-      setDoc(updated);
+      try {
+        const { text } = await readPdfText(localPath);
+        if (text.trim()) {
+          const existingOcr = (await getDocumentById(doc.id))?.ocr_text ?? '';
+          await setDocumentOcrText(doc.id, existingOcr ? `${existingOcr}\n\n---\n\n${text}` : text);
+          if (text.trim().length < 100) {
+            Alert.alert('PDF scanat', 'PDF-ul pare a fi o scanare – textul extras este limitat.');
+          }
+        }
+      } catch {
+        /* textul din PDF e opțional */
+      }
+      setDoc(await getDocumentById(doc.id));
     } catch (e) {
       Alert.alert('Eroare', e instanceof Error ? e.message : 'Nu s-a putut adăuga PDF-ul');
     }

@@ -19,8 +19,8 @@ interface DocumentPhotoPageProps {
   canReorder: boolean;
   refreshKey: number;
   scheme: 'light' | 'dark';
-  onRotate: (pageId: string, degrees: number) => void;
-  onDelete: (pageId: string) => void;
+  onRotate?: (pageId: string, degrees: number) => void;
+  onDelete?: (pageId: string) => void;
   onFullscreen: (uri: string) => void;
   onReorderPage?: (fromIndex: number, toIndex: number) => void;
 }
@@ -110,7 +110,7 @@ export function DocumentPhotoPage({
                   styles.rotateBtnBorderRight,
                   { borderRightColor: C.border },
                 ]}
-                onPress={() => onRotate(page.id, -90)}
+                onPress={() => onRotate?.(page.id, -90)}
               >
                 <Text style={styles.rotateBtnText}>↺ Rotește</Text>
               </Pressable>
@@ -120,13 +120,13 @@ export function DocumentPhotoPage({
                   styles.rotateBtnBorderRight,
                   { borderRightColor: C.border },
                 ]}
-                onPress={() => onRotate(page.id, 90)}
+                onPress={() => onRotate?.(page.id, 90)}
               >
                 <Text style={styles.rotateBtnText}>↻ Rotește</Text>
               </Pressable>
             </>
           )}
-          <Pressable style={styles.rotateBtn} onPress={() => onDelete(page.id)}>
+          <Pressable style={styles.rotateBtn} onPress={() => onDelete?.(page.id)}>
             <Text style={[styles.rotateBtnText, styles.deleteText]}>Șterge</Text>
           </Pressable>
         </View>
