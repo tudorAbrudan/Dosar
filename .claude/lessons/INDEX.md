@@ -4,6 +4,7 @@ Cronologic, descrescător. Front-matter pe fiecare fișier: `date`, `tags`, `tri
 
 | Data | Subiect | Tags |
 |---|---|---|
+| 2026-12-28 | [O expirare anterioară emiterii e citită greșit](2026-12-28-expiry-before-issue.md) | ocr, ai, dates, custom-types, regression |
 | 2026-12-28 | [Ecranul de vizualizare nu modifică documentul](2026-12-28-view-screen-no-editing.md) | ux, documents, view-screen, regression |
 | 2026-12-27 | [Citit corect nu înseamnă ajuns corect în fișă](2026-12-27-readings-lost-in-form.md) | ocr, ai, talon, itp, form, classifier, prompt, regression |
 | 2026-12-27 | [Compilează pe Android nu înseamnă că merge](2026-12-27-android-first-run.md) | android, keyboard, layout, modal, calendar, notifications, share-intent, testing, regression |

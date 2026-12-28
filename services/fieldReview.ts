@@ -46,6 +46,14 @@ function same(a: string, b: string): boolean {
 }
 
 /**
+ * Nimic nu expiră înainte de a fi emis: o astfel de dată e citită greșit (un certificat de căsătorie
+ * ajungea „expirat" în 1983). Pe talon rămâne: ITP-ul poate fi deja depășit când se emite talonul.
+ */
+export function impossibleExpiry(type: DocumentType, expiry?: string, issue?: string): boolean {
+  return type !== 'talon' && !!expiry && !!issue && expiry < issue;
+}
+
+/**
  * @param typed cheile completate de om chiar acum, în formular: rămân, fără întrebare
  */
 export function applyReading(
@@ -76,7 +84,9 @@ export function applyReading(
   const olderStamp =
     type === 'talon' && !!read.expiry_date && read.expiry_date < current.expiryDate;
   const expiryDate =
-    NO_EXPIRY_DOC_TYPES.has(type) || olderStamp
+    NO_EXPIRY_DOC_TYPES.has(type) ||
+    olderStamp ||
+    impossibleExpiry(type, read.expiry_date, issueDate)
       ? current.expiryDate
       : settle(
           EXPIRY_DATE_KEY,
@@ -125,7 +135,7 @@ export function describeReading(
     .filter(f => read.metadata[f.key])
     .map(f => `${f.label}: ${read.metadata[f.key]}`);
   if (read.issue_date) rows.push(`Data emisiune: ${displayValue(read.issue_date)}`);
-  if (read.expiry_date) {
+  if (read.expiry_date && !impossibleExpiry(type, read.expiry_date, read.issue_date)) {
     rows.push(`${EXPIRY_FIELD_LABEL[type] ?? 'Data expirare'}: ${displayValue(read.expiry_date)}`);
   }
   return rows;
