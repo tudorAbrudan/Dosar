@@ -87,11 +87,11 @@ export function DocumentOcrTextSection({
           ) : (
             <Text style={[styles.empty, { color: C.textSecondary }]}>
               Niciun text OCR.{' '}
-              {pageCount > 0
-                ? isEditing
+              {!isEditing
+                ? 'Textul se citește din editare (creionul de sus).'
+                : pageCount > 0
                   ? 'Apasă „🔍 Citește textul" de mai sus ca să extragi textul din imagini, pe telefon.'
-                  : 'Deschide editarea (creionul de sus) și apasă „🔍 Citește textul".'
-                : 'Adaugă un fișier și apasă „🔍 Citește textul" ca să extragi textul.'}
+                  : 'Adaugă un fișier și apasă „🔍 Citește textul" ca să extragi textul.'}
             </Text>
           )}
         </ScrollView>
