@@ -58,12 +58,7 @@ import { FullscreenPhotoModal } from '@/components/document/FullscreenPhotoModal
 import { FullscreenPdfModal } from '@/components/document/FullscreenPdfModal';
 import { DocumentPdfViewer } from '@/components/document/DocumentPdfViewer';
 import { DuplicateGroupsCard } from '@/components/document/DuplicateGroupsCard';
-import {
-  getDocumentLabel,
-  ENTITY_TYPE_EMOJI,
-  NO_EXPIRY_DOC_TYPES,
-  MEDICAL_DOC_TYPES,
-} from '@/types';
+import { getDocumentLabel, ENTITY_TYPE_EMOJI, NO_EXPIRY_DOC_TYPES } from '@/types';
 import type { Document as DocType } from '@/types';
 import { useCustomTypes } from '@/hooks/useCustomTypes';
 import { useEntities } from '@/hooks/useEntities';
@@ -143,7 +138,6 @@ export default function DocumentDetailScreen() {
     items: ActionableItem[];
     recordId: string;
   } | null>(null);
-  const [reExtracting, setReExtracting] = useState(false);
   const [docReminders, setDocReminders] = useState<Reminder[]>([]);
   const { readOnly: isReadOnly } = useDocumentReadOnly(typeof id === 'string' ? id : '');
 
@@ -162,127 +156,6 @@ export default function DocumentDetailScreen() {
   useEffect(() => {
     refreshReminders();
   }, [refreshReminders]);
-
-  const runReExtractAndReport = useCallback(async (docId: string) => {
-    // User-initiated re-extract: resetează flag-ul de prompt ca extractor-ul
-    // să poată repopula pending_reminders_json (guard din medicalExtractor.ts
-    // §540 împiedică suprascrierea dacă utilizatorul a fost deja promptat).
-    // Asta permite modal-ul să reapară cu noile recomandări.
-    await setMedicalRemindersPromptedAt(docId, null);
-    const { extractFromDocument } = await import('@/services/medicalExtractor');
-    const result = await extractFromDocument(docId);
-    const updated = await getDocumentById(docId);
-    setDoc(updated);
-    // Și refresh entity links ca să se vadă noul medical_record în diagnostic.
-    const links = await getDocumentEntityLinks(docId);
-    setEntityLinks(links);
-    const itemsCount = updated?.pending_reminders_json
-      ? (() => {
-          try {
-            return JSON.parse(updated.pending_reminders_json).length;
-          } catch {
-            return 0;
-          }
-        })()
-      : 0;
-    // Pentru eșec (status='failed') arătăm doar mesajul AI ca să știe userul
-    // de ce (de obicei: limită zilnică atinsă sau cheie API expirată).
-    if (result.status === 'failed') {
-      const aiError = result.debug?.llm_response_sample ?? 'Eroare necunoscută la apelul AI.';
-      Alert.alert(
-        'Extragere AI eșuată',
-        `${aiError.slice(0, 300)}\n\nVerifică Setări → Asistent AI dacă ai cheie validă sau limită rămasă.`
-      );
-      return;
-    }
-    // Pentru ne-eșec arătăm sumar succint, explicând clar CE s-a întâmplat
-    // (utilizatorul confunda „re-extrage" cu „rezumă nota").
-    const statusLine =
-      result.status === 'ok'
-        ? `${result.inserted} ${result.inserted === 1 ? 'valoare numerică extrasă' : 'valori numerice extrase'} (analize)${result.partial ? '. Documentul e lung: s-a citit doar prima parte' : ''}`
-        : result.status === 'no_data'
-          ? 'AI a citit documentul, dar nu a găsit valori numerice de extras'
-          : `Extragere observații: ${result.status}`;
-    Alert.alert(
-      'Re-extragere AI terminată',
-      [
-        'Textul documentului a fost trimis la AI pentru analiză.',
-        '',
-        `• ${statusLine}`,
-        updated?.ai_summary
-          ? '• Rezumat AI generat (vezi secțiunea „Rezumat AI")'
-          : '• Rezumat AI: nu a fost generat',
-        itemsCount > 0
-          ? `• ${itemsCount} recomandări cu termen — deschide dosarul medical pentru calendar`
-          : '• Niciun reminder cu termen explicit',
-      ].join('\n')
-    );
-  }, []);
-
-  const handleReExtractMedical = useCallback(async () => {
-    if (!doc) return;
-    setReExtracting(true);
-    try {
-      // Verifică dacă documentul are deja un link la medical_record.
-      const links = await getDocumentEntityLinks(doc.id);
-      const hasMedicalLink = links.some(l => l.entityType === 'medical_record');
-
-      if (!hasMedicalLink) {
-        // Caută dosarele medicale existente.
-        const { listMedicalRecords } = await import('@/services/medicalRecord');
-        const records = await listMedicalRecords();
-        if (records.length === 0) {
-          Alert.alert(
-            'Niciun dosar medical',
-            'Documentul nu poate fi extras pentru că nu există niciun dosar medical. Creează unul în Entități → Adaugă → Dosar medical, apoi încearcă din nou.'
-          );
-          setReExtracting(false);
-          return;
-        }
-        if (records.length === 1) {
-          // Un singur dosar — asociază automat și continuă.
-          const { addEntityLinkToDocument } = await import('@/services/documents');
-          await addEntityLinkToDocument(doc.id, {
-            entityType: 'medical_record',
-            entityId: records[0].id,
-          });
-        } else {
-          // Multi-record — prompt user să aleagă.
-          showActionMenu(
-            'Alege dosarul medical',
-            `Documentul nu e legat la niciun dosar medical. Există ${records.length} dosare. Alege unul pentru a continua:`,
-            [
-              { text: 'Anulează', style: 'cancel', onPress: () => setReExtracting(false) },
-              ...records.slice(0, 4).map(r => ({
-                text: r.name,
-                onPress: async () => {
-                  try {
-                    const { addEntityLinkToDocument } = await import('@/services/documents');
-                    await addEntityLinkToDocument(doc.id, {
-                      entityType: 'medical_record',
-                      entityId: r.id,
-                    });
-                    await runReExtractAndReport(doc.id);
-                  } catch (e) {
-                    Alert.alert('Eroare', e instanceof Error ? e.message : 'Eroare necunoscută');
-                  } finally {
-                    setReExtracting(false);
-                  }
-                },
-              })),
-            ]
-          );
-          return; // Wait for user choice — handlers above set setReExtracting(false).
-        }
-      }
-
-      await runReExtractAndReport(doc.id);
-    } catch (e) {
-      Alert.alert('Eroare re-extragere', e instanceof Error ? e.message : 'Eroare necunoscută');
-    } finally {
-      setReExtracting(false);
-    }
-  }, [doc, runReExtractAndReport]);
 
   useEffect(() => {
     if (!id) return;
@@ -773,29 +646,6 @@ export default function DocumentDetailScreen() {
               Generat automat, nu înlocuiește consultul medical.
             </Text>
           </View>
-        ) : null}
-
-        {/* Buton minimal de re-extragere AI pentru documente medicale.
-            Util când userul vrea să re-ruleze extracția (ex: după ce adăugat
-            propria cheie AI sau corectat tipul documentului). */}
-        {MEDICAL_DOC_TYPES.has(doc.type) ? (
-          <Pressable
-            style={[
-              styles.calendarBtn,
-              {
-                borderColor: palette.border,
-                backgroundColor: palette.background,
-                marginVertical: 12,
-              },
-            ]}
-            onPress={handleReExtractMedical}
-            disabled={reExtracting}
-          >
-            <Text style={{ fontSize: 18 }}>{reExtracting ? '⏳' : '🔄'}</Text>
-            <Text style={[styles.calendarBtnLabel, { color: primary }]}>
-              {reExtracting ? 'Re-extragere în curs…' : 'Re-extrage AI (medical)'}
-            </Text>
-          </Pressable>
         ) : null}
 
         {docReminders.length > 0 && (

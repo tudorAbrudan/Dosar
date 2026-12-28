@@ -87,6 +87,7 @@ import {
   getDocumentLabel,
   ENTITY_TYPE_EMOJI,
   NO_EXPIRY_DOC_TYPES,
+  MEDICAL_DOC_TYPES,
 } from '@/types';
 import type { Document as DocType, DocumentType, DocumentEntityLink, EntityType } from '@/types';
 import { useCustomTypes } from '@/hooks/useCustomTypes';
@@ -94,6 +95,7 @@ import { useFilteredDocTypes } from '@/hooks/useFilteredDocTypes';
 import { useEntities } from '@/hooks/useEntities';
 import { useDocumentReadOnly } from '@/hooks/useShareReadOnly';
 import { ReadOnlyShareBanner } from '@/components/ReadOnlyShareBanner';
+import { MedicalReExtractButton } from '@/components/document/MedicalReExtractButton';
 import { EXPIRY_FIELD_LABEL } from '@/types/documentFields';
 import { ensurePhotoLibraryAccess, pickDocument, pickImages } from '@/services/pickers';
 
@@ -394,6 +396,13 @@ export default function EditDocumentScreen() {
     await setDocumentOcrText(doc.id, text);
     const updated = await getDocumentById(doc.id);
     setDoc(updated);
+  }
+
+  /** Recitește ce a scris extragerea medicală; câmpurile nesalvate din formular rămân. */
+  async function reloadAfterExtraction() {
+    if (!doc) return;
+    setDoc(await getDocumentById(doc.id));
+    setEntityLinks(await getDocumentEntityLinks(doc.id));
   }
 
   async function runAiImageAnalysis() {
@@ -983,6 +992,13 @@ export default function EditDocumentScreen() {
               manuală explicită.
             </Text>
           </View>
+        )}
+        {MEDICAL_DOC_TYPES.has(doc.type) && MEDICAL_DOC_TYPES.has(type) && (
+          <MedicalReExtractButton
+            documentId={doc.id}
+            disabled={isReadOnly}
+            onChanged={reloadAfterExtraction}
+          />
         )}
 
         <FieldReviewCard
