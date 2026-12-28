@@ -78,3 +78,18 @@ describe('valorile citite față de cele din fișă', () => {
     ).toEqual(['Marcă: DACIA', 'Scadență ITP: 06.06.2027']);
   });
 });
+
+describe('o expirare anterioară emiterii nu poate fi adevărată', () => {
+  // Regresie 2026-12-28: certificat de căsătorie (tip creat de user) „expirat" la 1983-11-14.
+  it('nu ajunge în fișă, nici din citire, nici în lista de confirmare', () => {
+    const read = { metadata: {}, issue_date: '2016-06-12', expiry_date: '1983-11-14' };
+    expect(applyReading('custom', form({}), read).values.expiryDate).toBe('');
+    expect(applyReading('custom', form({}, '', '2016-06-12'), read).values.expiryDate).toBe('');
+    expect(describeReading('custom', read).join()).not.toContain('14.11.1983');
+  });
+
+  it('pe talon, o ITP deja depășită rămâne', () => {
+    const read = { metadata: {}, issue_date: '2026-03-01', expiry_date: '2025-12-08' };
+    expect(applyReading('talon', form({}), read).values.expiryDate).toBe('2025-12-08');
+  });
+});

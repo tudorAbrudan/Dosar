@@ -73,6 +73,7 @@ import {
   applyReading,
   correctNote,
   describeReading,
+  impossibleExpiry,
   takeRead,
   type FieldConflict,
   type FormValues,
@@ -643,11 +644,15 @@ export default function EditDocumentScreen() {
       // probabil e data emiterii, nu o expirare reală.
       const allowExpiry = !NO_EXPIRY_DOC_TYPES.has(finalType);
       const summary = isCarPaper(finalType) ? '' : formatOcrSummary(text, info);
+      const issueDate = currentDoc.issue_date ?? info.issue_date;
+      const readExpiry = impossibleExpiry(finalType, info.expiry_date, issueDate)
+        ? undefined
+        : info.expiry_date;
       const updates: Parameters<typeof updateDocument>[1] = {
         type: finalType,
         // Datele din fișă rămân: cele ghicite din pagina nouă completează doar golurile.
-        issue_date: currentDoc.issue_date ?? info.issue_date,
-        expiry_date: allowExpiry ? (currentDoc.expiry_date ?? info.expiry_date) : undefined,
+        issue_date: issueDate,
+        expiry_date: allowExpiry ? (currentDoc.expiry_date ?? readExpiry) : undefined,
         note: !currentDoc.note && summary ? summary : currentDoc.note,
         ...(isCarPaper(finalType)
           ? readAddedCarPage(currentDoc, finalType, { text, layoutText, codes })
