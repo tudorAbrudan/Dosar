@@ -62,5 +62,13 @@
   "pasaport": {
     "text": "ROMÄNIA\nPAŞAPORT / PASSPORT\nPaşaport nr. / Passport No. 056123456\nNume/Surname\nPOPESCU\nPrenume/Given names\nION ANDREI\nData naşteri/Date of birth\n28 SEPISEP 85\nData eliberäri/Date of issue\n03 MARIMAR 22\nData expiräri/Date of expiry\n03 MAR/IMAR 32\nP<ROUPOPESCU<<ION<ANDRE I<<<<<<<\n<<<\n0561234566ROU8 509288M32030311850928120009<94\nTip P Cod tară ROU",
     "layout": "ROMÄNIA PAŞAPORT / PASSPORT Tip P Cod tară ROU\nPaşaport nr. / Passport No. 056123456\nNume/Surname\nPOPESCU\nPrenume/Given names\nION ANDREI\nData naşteri/Date of birth\n28 SEPISEP 85\nData eliberäri/Date of issue\n03 MARIMAR 22\nData expiräri/Date of expiry\n03 MAR/IMAR 32\nP<ROUPOPESCU<<ION<ANDRE I<<<<<<< <<<\n0561234566ROU8 509288M32030311850928120009<94"
+  },
+  "permis-verso": {
+    "text": "9.\nAM\nA1\nA2\nA\nB1\nB\nC1\nC\nD1\nD\nBE\nC1E\nCE\nD1E\nDE\nTr\n10.\n10.06.2004\n11.\n15.03.2030\n12.\n1. Nume 2. Prenume 3. Data si\nlocul nasterii 4a. Data emiterii\n4b. Data expirarii 4c. Emis de\n5. Nr. permis 10. Valabil de la\n11. Valabil pana la 12. Restrictii\n01.09.2008\n10.06.2004\n10.06.2005\n15.03.2030\n15.03.2030\n15.03.2030\n20.10.2011\n15.03.2030\n10.06.2005\n15.03.2030",
+    "layout": "9. 10. 11. 12.\n1. Nume 2. Prenume 3. Data si\nlocul nasterii 4a. Data emiterii AM 10.06.2004 15.03.2030\n4b. Data expirarii 4c. Emis de\n5. Nr. permis 10. Valabil de la A1\n11. Valabil pana la 12. Restrictii\nA2\nA 01.09.2008 15.03.2030\nB1 10.06.2004 15.03.2030\nB 10.06.2005 15.03.2030\nC1\nC\nD1\nD\nBE 20.10.2011 15.03.2030\nC1E\nCE\nD1E\nDE\nTr 10.06.2005 15.03.2030"
+  },
+  "permis-verso-inclinat": {
+    "text": "9.\nAM\nA1\nA2\nA\nB1\n10.\n10.06.2004\n11.\n15.03.2030\n12.\n1. Nume 2. Prenume 3. Data si\nlocul nasterii 4a. Data emiterii\n4b. Data expirarii 4c. Emis de\n5. Nr. permis 10. Valabil de la\n11. Valabil pana la 12. Restrictii\n01.09.2008\n10.06.2004\n10.06.2005\n15.03.2030\n15.03.2030\n15.03.2030\nC1\nC\nD1\nD\nBE\nC1E\nCE\nD1E\nDE\nTr\n20.10.2011\n15.03.2030\n10.06.2005\n15.03.2030",
+    "layout": "9. 10. 11. 12.\n1. Nume 2. Prenume 3. Data si\nlocul nasterii 4a. Data emiterii AM 10.06.2004 15.03.2030\n4b. Data expirarii 4c. Emis de\n5. Nr. permis 10. Valabil de la A1\n11. Valabil pana la 12. Restrictii\nA2\nA 01.09.2008 15.03.2030\nB1 10.06.2004 15.03.2030\n10.06.2005 15.03.2030\nC1\nC\nD1\nD\nBE 20.10.2011 15.03.2030\nC1E\nCE\nD1E\nDE\nTr 10.06.2005 15.03.2030"
   }
 }

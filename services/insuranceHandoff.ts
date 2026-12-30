@@ -3,9 +3,9 @@
  *
  * Singurul loc din aplicație care trimite date din documente către asigra.ro:
  * - pleacă DOAR câmpurile numite aici, din talon / CIV / RCA / ITP și, dacă
- *   userul alege un proprietar, din buletin și fișa persoanei, sau fișa firmei. Niciodată poze, text OCR,
- *   note, `private_notes` sau date medicale — nu se serializează un `Document`. Rubricile lipsă din
- *   fișa talonului se citesc pe telefon din textul lui OCR; pleacă doar valoarea rubricii;
+ *   userul alege un proprietar, din buletin, permis și fișa persoanei, sau fișa firmei. Niciodată poze,
+ *   text OCR, note, `private_notes` sau date medicale — nu se serializează un `Document`. Ce lipsește din
+ *   fișa unui act se citește pe telefon din textul lui OCR; pleacă doar valoarea câmpului;
  * - pleacă DOAR la apăsarea butonului din ecranul `oferta-rca`, care arată fiecare
  *   valoare înainte;
  * - datele merg în corpul cererii; URL-ul deschis în browser are doar un token
@@ -18,6 +18,7 @@ import { getCompanies, getPersons, getVehicles } from './entities';
 import { getFuelRecords } from './fuel';
 import { getInsuranceOfferQuery, type InsuranceOfferPlacement } from './insuranceOffers';
 import { completeCertificateFields } from './ocr/certificate';
+import { completeIdentityPaper } from './ocr/identity';
 import { formatIsoDateRo, resolveItpExpiry, talonItpNeedsReview } from './vehicleStatus';
 import { repairVin, vinProblem } from './vin';
 
@@ -51,6 +52,8 @@ export interface HandoffOwner {
   idNumber?: string;
   idIssuedBy?: string;
   idIssuedOn?: string;
+  /** Rubrica 10 din permis, categoria B, AAAA-LL-ZZ. */
+  licenseObtainedOn?: string;
   businessName?: string;
   cui?: string;
   registryNumber?: string;
@@ -122,10 +125,14 @@ function compact<T extends object>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
 }
 
-function latestByExpiry(docs: Document[], type: Document['type']): Document | undefined {
-  return docs
-    .filter(d => d.type === type && isoDate(d.expiry_date))
-    .sort((a, b) => b.expiry_date!.localeCompare(a.expiry_date!))[0];
+/** Documentul în vigoare: cel care expiră ultimul, altfel oricare de tipul cerut. */
+function current(docs: Document[], type: Document['type']): Document | undefined {
+  const ofType = docs.filter(d => d.type === type);
+  return (
+    ofType
+      .filter(d => isoDate(d.expiry_date))
+      .sort((a, b) => b.expiry_date!.localeCompare(a.expiry_date!))[0] ?? ofType[0]
+  );
 }
 
 /** Pură: din documentele mașinii → ce se poate trimite. */
@@ -139,7 +146,7 @@ export function buildVehicleHandoff(
     ...docs.filter(d => d.type === 'talon'),
     ...docs.filter(d => d.type === 'carte_auto'),
   ].map(d => completeCertificateFields(d.type, d.metadata, d.ocr_text));
-  const rca = latestByExpiry(docs, 'rca') ?? docs.find(d => d.type === 'rca');
+  const rca = current(docs, 'rca');
   const from = (key: string): string | undefined =>
     sources.map(fields => fields[key]?.trim()).find(v => !!v);
   const itp = resolveItpExpiry(docs);
@@ -192,6 +199,38 @@ export function missingFields(data: RcaHandoffData): HandoffField[] {
     [!!data.policyEndsOn, 'Expirare RCA actual', 'Adaugă polița RCA la mașină'],
     [!!data.mileage, 'Kilometraj', 'Scrie kilometrii la o alimentare'],
   ];
+  return unknown(rows);
+}
+
+/** La fel, pentru proprietar. Datele firmei le găsește asigra.ro după CUI. */
+export function missingOwnerFields(o: HandoffOwner): HandoffField[] {
+  if (o.type === 'company') return [];
+  return unknown([
+    [!!o.lastName && !!o.firstName, 'Nume și prenume', 'Completează-le în fișa buletinului'],
+    [!!o.cnp, 'CNP', 'Lipsește din fișa buletinului sau are o cifră greșită'],
+    [!!o.idNumber, 'Serie și număr act', 'Adaugă buletinul sau completează-i seria'],
+    [
+      !!o.idIssuedBy,
+      'Eliberat de',
+      'Pe buletin, la „Emisă de”; se trece în fișa lui, la „Emitent”',
+    ],
+    [!!o.idIssuedOn, 'Eliberat la', 'Pe buletin, prima dată de la „Valabilitate”'],
+    [
+      !!o.address,
+      'Adresă',
+      'Completează domiciliul în fișa buletinului, cu județ și localitate. Codul poștal îl caută asigra.ro',
+    ],
+    [
+      !!o.licenseObtainedOn,
+      'Data obținerii permisului',
+      'Pe verso-ul permisului, coloana 10, rândul B; se trece în fișa lui, la „Obținut la”. Data de pe față e a cardului',
+    ],
+    [!!o.phone, 'Telefon', 'Completează-l la persoană, în Entități'],
+    [!!o.email, 'Email', 'Completează-l la persoană, în Entități'],
+  ]);
+}
+
+function unknown(rows: [boolean, string, string][]): HandoffField[] {
   return rows.filter(([known]) => !known).map(([, label, value]) => ({ label, value }));
 }
 
@@ -205,25 +244,30 @@ export function canHandOff(data: RcaHandoffData): boolean {
  * Telefonul și emailul se confirmă pe asigra.ro înainte de salvare (devin datele contului).
  */
 export function buildPersonOwner(person: Person, docs: Document[]): HandoffOwner | null {
-  const buletin = docs.find(d => d.type === 'buletin');
+  const paper = (type: Document['type']) => {
+    const doc = current(docs, type);
+    return doc && completeIdentityPaper(doc);
+  };
+  const buletin = paper('buletin');
+  const permis = paper('permis_auto');
   // Permisul are și el numele și CNP-ul; seria lui nu e a actului de identitate, deci nu pleacă.
-  const source = buletin ?? docs.find(d => d.type === 'permis_auto');
-  const meta = source?.metadata ?? {};
-  const cnp = meta.cnp?.replace(/\D/g, '');
-  const lastName = clean(meta.surname, 100);
+  const from = (key: string): string | undefined => buletin?.fields[key] ?? permis?.fields[key];
+  const cnp = from('cnp')?.replace(/\D/g, '');
+  const lastName = clean(from('surname'), 100);
   if (!lastName && cnp?.length !== 13) return null;
-  const id = buletin?.metadata?.series?.toUpperCase().match(/^\s*([A-Z]{2})\s*-?\s*(\d{6,7})\s*$/);
+  const id = buletin?.fields.series?.toUpperCase().match(/^\s*([A-Z]{2})\s*-?\s*(\d{6,7})\s*$/);
 
   return compact<HandoffOwner>({
     type: 'person',
     lastName,
-    firstName: clean(meta.given_names, 100),
+    firstName: clean(from('given_names'), 100),
     cnp: cnp?.length === 13 ? cnp : undefined,
     idSeries: id?.[1],
     idNumber: id?.[2],
-    idIssuedBy: clean(buletin?.metadata?.issuer, 100),
-    idIssuedOn: isoDate(buletin?.issue_date),
-    address: clean(buletin?.metadata?.address, 300),
+    idIssuedBy: clean(buletin?.fields.issuer, 100),
+    idIssuedOn: isoDate(buletin?.issueDate),
+    licenseObtainedOn: isoFromRo(permis?.fields.obtained_on),
+    address: clean(buletin?.fields.address, 300),
     phone: clean(person.phone, 30),
     email: clean(person.email, 255),
   });
@@ -323,6 +367,7 @@ export function ownerFields(o: HandoffOwner): HandoffField[] {
     ['Serie și număr act', o.idNumber && `${o.idSeries} ${o.idNumber}`],
     ['Eliberat de', o.idIssuedBy],
     ['Eliberat la', o.idIssuedOn && formatIsoDateRo(o.idIssuedOn)],
+    ['Permis obținut la', o.licenseObtainedOn && formatIsoDateRo(o.licenseObtainedOn)],
     ['Denumire firmă', o.businessName],
     ['CUI', o.cui],
     ['Nr. registrul comerțului', o.registryNumber],

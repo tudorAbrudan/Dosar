@@ -4,12 +4,14 @@ import {
   buildVehicleHandoff,
   canHandOff,
   missingFields,
+  missingOwnerFields,
   ownerFields,
   parseWhole,
   sendRcaHandoff,
   vehicleFields,
 } from '@/services/insuranceHandoff';
 import type { Document, DocumentType, Person } from '@/types';
+import readings from '../fixtures/mlkit/readings.json';
 
 const doc = (type: DocumentType, over: Partial<Document> = {}): Document =>
   ({ id: type, type, main_orientation_locked: false, ...over }) as Document;
@@ -44,7 +46,7 @@ const BULETIN = doc('buletin', {
   issue_date: '2023-12-19',
   metadata: {
     series: 'cj 101729',
-    cnp: '1900101400011',
+    cnp: '1900101400012',
     surname: 'POPESCU',
     given_names: 'ION',
     address: 'Jud. CJ Mun. Cluj-Napoca\nStr. Exemplu nr. 5',
@@ -210,7 +212,7 @@ describe('proprietarul', () => {
       type: 'person',
       lastName: 'POPESCU',
       firstName: 'ION',
-      cnp: '1900101400011',
+      cnp: '1900101400012',
       idSeries: 'CJ',
       idNumber: '101729',
       idIssuedBy: 'SPCLEP Cluj',
@@ -224,12 +226,96 @@ describe('proprietarul', () => {
   it('doar cu permis: numele și CNP-ul, fără seria permisului ca act de identitate', () => {
     const permis = doc('permis_auto', {
       issue_date: '2020-01-01',
-      metadata: { series: 'CJ 123456', surname: 'POPESCU', cnp: '1900101400011' },
+      metadata: { series: 'CJ 123456', surname: 'POPESCU', cnp: '1900101400012' },
     });
     const owner = buildPersonOwner(PERSON, [permis])!;
     expect(owner.lastName).toBe('POPESCU');
     expect(owner.idNumber).toBeUndefined();
     expect(owner.idIssuedOn).toBeUndefined();
+  });
+
+  it('buletin citit de o versiune veche: golurile și adresa greșită vin din textul lui', () => {
+    // Exact ce salva 3.20.0 din acest buletin: fără nume și emitent, cu eticheta drept adresă.
+    const old = doc('buletin', {
+      issue_date: '2021-07-07',
+      ocr_text: readings.buletin.text,
+      metadata: { cnp: '1850928120009', series: 'CJ 123456', address: '/Adresse/Address' },
+    });
+    const owner = buildPersonOwner(PERSON, [old])!;
+    expect(owner).toEqual({
+      type: 'person',
+      lastName: 'POPESCU',
+      firstName: 'ION ANDREI',
+      cnp: '1850928120009',
+      idSeries: 'CJ',
+      idNumber: '123456',
+      idIssuedBy: 'SPCLEP Cluj-Napoca',
+      idIssuedOn: '2021-07-07',
+      address: 'Jud.CJ Mun.Cluj-Napoca, Str.Exemplu nr.15 bl.A ap.10',
+      phone: '0722 123 456',
+      email: 'ion@example.com',
+    });
+    expect(missingOwnerFields(owner).map(f => f.label)).toEqual(['Data obținerii permisului']);
+  });
+
+  it('ce a corectat omul în fișă rămâne; doar o bucată din adresă se întregește', () => {
+    const address = (value: string) =>
+      buildPersonOwner(PERSON, [
+        doc('buletin', {
+          ocr_text: readings.buletin.text,
+          metadata: { surname: 'IONESCU', address: value },
+        }),
+      ])!;
+    expect(address('Str. Nouă nr. 1, Turda')).toMatchObject({
+      lastName: 'IONESCU',
+      address: 'Str. Nouă nr. 1, Turda',
+    });
+    expect(address('Str. Exemplu nr.15').address).toContain('Cluj-Napoca');
+  });
+
+  it('data permisului e cea din rubrica 10, nu data cardului; numele lipsă vine din permis', () => {
+    const permis = doc('permis_auto', {
+      issue_date: '2020-03-15',
+      metadata: { surname: 'POPESCU', given_names: 'ION', obtained_on: '10.06.2004' },
+    });
+    const buletin = doc('buletin', { metadata: { cnp: '1850928120009' } });
+    expect(buildPersonOwner(PERSON, [permis, buletin])).toMatchObject({
+      lastName: 'POPESCU',
+      firstName: 'ION',
+      licenseObtainedOn: '2004-06-10',
+    });
+    const front = { ...permis, metadata: { surname: 'POPESCU' } };
+    expect(buildPersonOwner(PERSON, [front])!.licenseObtainedOn).toBeUndefined();
+  });
+
+  it('un CNP cu cifra de control greșită nu pleacă: asigra.ro l-ar arunca fără să spună', () => {
+    const ci = { ...BULETIN, metadata: { ...BULETIN.metadata, cnp: '1850928120008' } };
+    const owner = buildPersonOwner(PERSON, [ci])!;
+    expect(owner.cnp).toBeUndefined();
+    expect(missingOwnerFields(owner).map(f => f.label)).toContain('CNP');
+  });
+
+  it('buletinul în vigoare, nu cel expirat', () => {
+    const old = { ...BULETIN, id: 'vechi', expiry_date: '2020-01-01' };
+    const valid = doc('buletin', {
+      expiry_date: '2031-01-01',
+      metadata: { surname: 'POPESCU', series: 'CJ 654321' },
+    });
+    expect(buildPersonOwner(PERSON, [old, valid])!.idNumber).toBe('654321');
+  });
+
+  it('spune ce lipsește la persoană; la firmă nu, datele le găsește asigra.ro după CUI', () => {
+    expect(missingOwnerFields({ type: 'person', cnp: '1850928120009' }).map(f => f.label)).toEqual([
+      'Nume și prenume',
+      'Serie și număr act',
+      'Eliberat de',
+      'Eliberat la',
+      'Adresă',
+      'Data obținerii permisului',
+      'Telefon',
+      'Email',
+    ]);
+    expect(missingOwnerFields({ type: 'company', cui: 'RO123' })).toEqual([]);
   });
 
   it('o dată imposibilă (OCR) nu pleacă', () => {
@@ -259,7 +345,11 @@ describe('proprietarul', () => {
 
 describe('ce pleacă', () => {
   const data = buildVehicleHandoff([TALON], undefined, 84000);
-  const owner = buildPersonOwner(PERSON, [BULETIN]);
+  const PERMIS = doc('permis_auto', {
+    metadata: { obtained_on: '10.06.2010', series: 'SECRET_PERMIS' },
+    ocr_text: 'SECRET_OCR',
+  });
+  const owner = buildPersonOwner(PERSON, [BULETIN, PERMIS]);
   const TOKEN = 'a'.repeat(40);
   const reply = (status: number, body: unknown) =>
     (global.fetch = jest.fn(async () => ({ status, json: async () => body })) as never);

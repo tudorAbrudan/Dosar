@@ -18,6 +18,7 @@ import {
   loadOwnerOptions,
   loadVehicleHandoff,
   missingFields,
+  missingOwnerFields,
   ownerFields,
   sendRcaHandoff,
   vehicleFields,
@@ -83,6 +84,7 @@ export default function OfertaRcaScreen() {
   const owner = loaded?.owners.find(o => o.key === ownerKey)?.owner ?? null;
   const ready = loaded !== null && canHandOff(loaded.data);
   const missing = loaded ? missingFields(loaded.data) : [];
+  const missingOwner = owner ? missingOwnerFields(owner) : [];
 
   async function send() {
     if (!loaded || sending) return;
@@ -118,6 +120,23 @@ export default function OfertaRcaScreen() {
       </View>
     ));
 
+  const renderMissing = (rows: HandoffField[]) => (
+    <>
+      <Text style={[styles.section, { color: palette.textSecondary }]}>NU LE AVEM ÎN DOSAR</Text>
+      <SurfaceCard style={styles.card}>
+        {rows.map(f => (
+          <View key={f.label} style={styles.missing}>
+            <Text style={[styles.optionName, { color: palette.text }]}>{f.label}</Text>
+            <Text style={[styles.hint, { color: palette.textSecondary }]}>{f.value}</Text>
+          </View>
+        ))}
+        <Text style={[styles.hint, styles.missing, { color: palette.textSecondary }]}>
+          Le poți completa și direct pe asigra.ro.
+        </Text>
+      </SurfaceCard>
+    </>
+  );
+
   return (
     <FormPageScreen
       title="Oferte RCA"
@@ -149,24 +168,7 @@ export default function OfertaRcaScreen() {
           </Text>
           <SurfaceCard style={styles.card}>{renderFields(vehicleFields(loaded.data))}</SurfaceCard>
 
-          {missing.length > 0 ? (
-            <>
-              <Text style={[styles.section, { color: palette.textSecondary }]}>
-                NU LE AVEM ÎN DOSAR
-              </Text>
-              <SurfaceCard style={styles.card}>
-                {missing.map(f => (
-                  <View key={f.label} style={styles.missing}>
-                    <Text style={[styles.optionName, { color: palette.text }]}>{f.label}</Text>
-                    <Text style={[styles.hint, { color: palette.textSecondary }]}>{f.value}</Text>
-                  </View>
-                ))}
-                <Text style={[styles.hint, styles.missing, { color: palette.textSecondary }]}>
-                  Le poți completa și direct pe asigra.ro.
-                </Text>
-              </SurfaceCard>
-            </>
-          ) : null}
+          {missing.length > 0 ? renderMissing(missing) : null}
 
           <Text style={[styles.section, { color: palette.textSecondary }]}>
             PROPRIETARUL DIN TALON (OPȚIONAL)
@@ -205,6 +207,7 @@ export default function OfertaRcaScreen() {
             })}
             {owner ? renderFields(ownerFields(owner)) : null}
           </SurfaceCard>
+          {missingOwner.length > 0 ? renderMissing(missingOwner) : null}
 
           <View style={styles.privacy}>
             <Ionicons name="lock-closed-outline" size={16} color={palette.textSecondary} />

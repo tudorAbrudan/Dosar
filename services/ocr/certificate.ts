@@ -360,7 +360,19 @@ export function certificateFields(
   type: DocumentType | string,
   ...texts: string[]
 ): Record<string, string> {
-  return toFields(type, readCertificateCodes(...texts));
+  const codes = readCertificateCodes(...texts);
+  if (type === 'carte_auto') codes.civSeries ??= loneCivSeries(texts);
+  return toFields(type, codes);
+}
+
+/** Pe CIV, seria e tipărită singură, lângă codul de bare, fără nicio etichetă („K 123456"). */
+function loneCivSeries(texts: string[]): string | undefined {
+  const found = texts
+    .flatMap(text => cleanLines(text ?? ''))
+    .map(line => line.match(/^([A-Z])\s?(\d{6})$/))
+    .filter(m => m !== null)
+    .map(m => `${m[1]}${m[2]}`);
+  return new Set(found).size === 1 ? found[0] : undefined;
 }
 
 /** Masa maximă nu poate fi masa în serviciu și nici mai mică decât ea: e rubrica G luată drept F.1. */

@@ -167,6 +167,14 @@ describe('celelalte acte', () => {
     });
   });
 
+  it('buletin fără MRZ citibil: numele de sub etichete', () => {
+    const text = readings.buletin.text.replace(/^IDROU.*$/m, '').replace(/^CJ123456<.*$/m, '');
+    expect(extractFieldsForType('buletin', text).metadata).toMatchObject({
+      surname: 'POPESCU',
+      given_names: 'ION ANDREI',
+    });
+  });
+
   it('pașaport: din MRZ', () => {
     expect(read('pasaport', 'pasaport')).toMatchObject({
       metadata: {
@@ -189,8 +197,47 @@ describe('celelalte acte', () => {
     });
   });
 
-  it('CIV: valorile din coloana de lângă etichetă', () => {
+  describe('permis: data obținerii, din tabelul de pe verso', () => {
+    const front = readings.permis.text;
+    const obtained = (back: string) =>
+      extractFieldsForType('permis_auto', `${front}\n\n---\n\n${back}`).metadata.obtained_on;
+
+    it('rândul categoriei B, nu al altei categorii', () => {
+      expect(
+        obtained('A 01.09.2008 15.03.2030\nB1 10.06.2004 15.03.2030\nB 10.06.2005 15.03.2030')
+      ).toBe('10.06.2005');
+    });
+
+    it.each<Sample>(['permis-verso', 'permis-verso-inclinat'])(
+      '%s, citit de ML Kit: rândul B, și când litera lui nu s-a citit',
+      name => {
+        const join = (key: 'text' | 'layout') =>
+          `${readings.permis[key]}\n---\n${readings[name][key]}`;
+        const { metadata } = extractFieldsForType('permis_auto', join('text'), join('layout'));
+        expect(metadata.obtained_on).toBe('10.06.2005');
+      }
+    );
+
+    it('literele despărțite de date: doar când toate categoriile au aceeași dată', () => {
+      expect(obtained('AM\nB1\nB\n10.06.2004\n10.06.2004\n15.03.2030\n15.03.2030')).toBe(
+        '10.06.2004'
+      );
+      expect(obtained('A\nB\n01.09.2008\n10.06.2004\n15.03.2030')).toBeUndefined();
+      // Categoria nouă are data cardului, cea veche alta: nu se știe care e B.
+      expect(obtained('A\nB\n10.06.2004\n15.03.2020\n15.03.2030')).toBeUndefined();
+      // Permis nepreschimbat: aceeași dată ca pe față.
+      expect(obtained('B1\nB\n15.03.2020\n15.03.2020')).toBe('15.03.2020');
+    });
+
+    it('doar fața, chiar citită de două ori: data cardului nu e data obținerii', () => {
+      expect(read('permis', 'permis_auto').metadata.obtained_on).toBeUndefined();
+      expect(obtained(front)).toBeUndefined();
+    });
+  });
+
+  it('CIV: valorile din coloana de lângă etichetă și seria de lângă codul de bare', () => {
     expect(read('civ', 'carte_auto').metadata).toMatchObject({
+      serie_civ: 'K123456',
       marca: 'DACIA',
       masa_max_kg: '1875',
       putere_kw: '80',
