@@ -21,14 +21,17 @@ export function extractBuletin(text: string): ExtractResult {
     cnp,
     birth_date: born && isoToRo(born),
     series: series ? `${series[1]} ${series[2]}` : undefined,
-    surname: mrz?.surname,
-    given_names: mrz?.givenNames,
+    // Când rândurile MRZ nu se citesc, numele e și sub eticheta lui („Nume/Nom/Last name").
+    surname: mrz?.surname ?? nameUnder(text, /^nume\b|last name/i),
+    given_names: mrz?.givenNames ?? nameUnder(text, /^prenume\b|first name/i),
     sex: mrz?.sex,
     citizenship: mrz?.nationality === 'ROU' ? 'Română' : undefined,
     place_of_birth: linesAfter(text, /place of birth|loc nast/i, 1),
     address: addressIn(text),
     issuer: plain
-      .match(/(?:[il]ssued by|emis[ae]? de)[:\s]*([A-Z][^\n\t]{3,60}?)(?=\s*(?:valab|\t|\n|$))/i)?.[1]
+      .match(
+        /(?:[il]ssued by|emis[ae]? de)[:\s]*([A-Z][^\n\t]{3,60}?)(?=\s*(?:valab|\t|\n|$))/i
+      )?.[1]
       .replace(/^\/?\s*(?:delivree par|[il]ssued by)[\/\s]*/i, '')
       .trim(),
   });
@@ -69,6 +72,11 @@ function linesAfter(text: string, label: RegExp, count: number): string | undefi
     found.push(line.replace(/\t+/g, ' '));
   }
   return found.length > 0 ? found.join(', ') : undefined;
+}
+
+function nameUnder(text: string, label: RegExp): string | undefined {
+  const name = foldDiacritics(linesAfter(text, label, 1) ?? '');
+  return /^[A-Z][A-Z' -]{1,60}$/.test(name) ? name : undefined;
 }
 
 function addressIn(text: string): string | undefined {
@@ -183,6 +191,7 @@ export function extractPermisAuto(text: string): ExtractResult {
   const dates = allDates(plain);
   const inOrder = dates.length === 3 ? dates : [];
   const born = date('3') ?? inOrder[0];
+  const issued = date('4\\s?[aA]') ?? inOrder[1];
   const cats = [...new Set(rubric('9', '[A-Z][A-Z0-9 ,/]*')?.match(LICENCE_CATEGORY) ?? [])];
 
   return {
@@ -193,10 +202,40 @@ export function extractPermisAuto(text: string): ExtractResult {
       cnp: findCnp(text),
       series: rubric('5', '(?=[A-Z0-9]*\\d{5})[A-Z0-9]{6,12}'),
       categories: cats.join(', '),
+      obtained_on: obtainedOn(plain, born, issued),
     }),
     expiry_date:
       date('4\\s?[bB]') ?? inOrder[2] ?? findDateNear(text, /valabil[ăa]?\s*p[âa]n[ăa]\s*la/i),
-    issue_date:
-      date('4\\s?[aA]') ?? inOrder[1] ?? findDateNear(text, /data\s*eliber[aă]rii|eliberat/i),
+    issue_date: issued ?? findDateNear(text, /data\s*eliber[aă]rii|eliberat/i),
   };
+}
+
+/** Vârsta minimă pentru orice categorie (AM); o dată mai veche nu e a unei categorii. */
+const YOUNGEST_DRIVER = 16;
+
+/**
+ * Când a fost obținută categoria B: rubrica 10, în tabelul de pe verso. Data de pe față (4a) e a cardului și
+ * se schimbă la fiecare preschimbare: un șofer de 20 de ani ar părea începător.
+ */
+function obtainedOn(plain: string, born?: string, issued?: string): string | undefined {
+  // Rândul categoriei: „B 15.03.2005 15.03.2030". BE și B1 au rândul lor. Când litera nu se citește, rândul
+  // e tot cel dintre B1 și C1: ordinea categoriilor e aceeași pe toate permisele (Directiva 2006/126/CE).
+  const row =
+    plain.match(/(?:^|[\s|])B[ \t|]+(\d{2}[./-]\d{2}[./-]\d{4})/m) ??
+    plain.match(/(?:^|[\s|])B1\b[^\n]*\n[ \t|]*(\d{2}[./-]\d{2}[./-]\d{4})[^\n]*\n[ \t|]*C1\b/m);
+  const onRow = row && allDates(row[1])[0];
+  if (onRow && (!issued || onRow <= issued)) return isoToRo(onRow);
+  if (!born || !issued) return undefined;
+
+  // OCR-ul a despărțit literele de date: e sigur doar dacă toate categoriile au aceeași dată.
+  const adult = `${Number(born.slice(0, 4)) + YOUNGEST_DRIVER}${born.slice(4)}`;
+  const printed = [...plain.matchAll(/\b\d{2}[./-]\d{2}[./-]\d{4}\b/g)].flatMap(m =>
+    allDates(m[0])
+  );
+  // Data cardului e tipărită pe fiecare față citită, odată cu nașterea; ce rămâne e din tabel.
+  let fronts = printed.filter(iso => iso === born).length;
+  const inTable = printed.filter(
+    iso => iso >= adult && iso <= issued && !(iso === issued && fronts-- > 0)
+  );
+  return new Set(inTable).size === 1 ? isoToRo(inTable[0]) : undefined;
 }

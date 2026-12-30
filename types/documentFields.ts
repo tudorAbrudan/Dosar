@@ -69,6 +69,8 @@ export const DOCUMENT_FIELDS: Partial<Record<DocumentType, FieldDef[]>> = {
     // Folosit pentru: înregistrare ride-sharing, închiriere mașini, asigurări auto.
     { key: 'series', label: 'Număr permis (câmpul 5)', placeholder: '12345678' },
     { key: 'categories', label: 'Categorii (câmpul 9)', placeholder: 'B, BE, A2, C1...' },
+    // Pe verso, rândul categoriei B. Data emisiunii (4a) e a cardului și se schimbă la preschimbare.
+    { key: 'obtained_on', label: 'Obținut la (câmpul 10, verso)', placeholder: '15.03.2005' },
     { key: 'surname', label: 'Nume (1)', placeholder: 'POPESCU' },
     { key: 'given_names', label: 'Prenume (2)', placeholder: 'ION ANDREI' },
     { key: 'birth_date', label: 'Data nașterii (3a)', placeholder: '28.09.1985' },

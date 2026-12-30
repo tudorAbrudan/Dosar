@@ -468,6 +468,7 @@ permis_auto: Permisul EU (Directiva 2006/126/CE, model standardizat post-2013) a
   - cnp="1234567890123" — câmpul **4d** „Numărul de identificare" (în RO = CNP)
   - series="12345678" — câmpul **5** „Numărul permisului" (NU CNP-ul!)
   - categories="B, BE, A2" — câmpul **9** „Categoriile" (listă separată prin virgulă: A, A1, A2, AM, B, BE, B1, C, C1, CE, C1E, D, D1, DE, D1E, Tr, Tb, Tv)
+  - obtained_on — data obținerii categoriei B (ZZ.LL.AAAA): câmpul **10**, în tabelul de pe verso, pe rândul B. NU folosi **4a**, care e data cardului. Dacă verso-ul lipsește sau rândul B nu se citește, omite cheia.
   - restrictions="01, 78" — câmpul **12** „Restricții" (coduri 01-78; 01=ochelari obligatorii, 78=numai cutie automată, etc.)
   NU confunda câmpul 5 (nr. permis) cu 4d (CNP) — sunt valori complet diferite.
 factura: invoice_number="FAC-001", supplier="E.ON Energie România", amount="225.06", due_date="15.04.2024", period="01.03.2024 - 31.03.2024"
