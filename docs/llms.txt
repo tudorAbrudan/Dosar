@@ -9,6 +9,7 @@
 - Mașină: termene RCA, ITP și rovinietă, consum și cost de carburant, revizii pe kilometri sau luni.
 - Date: documentele stau pe telefon. Pleacă doar la alegerea utilizatorului: backup în iCloud-ul propriu, partajare, asistent AI din cloud (server în UE care nu păstrează conținutul, apoi Mistral AI) sau ofertă RCA pe asigra.ro. Modelul AI local nu trimite nimic.
 - Ce nu face: nu e aplicație oficială a statului, nu înlocuiește actele cerute în original și nu plătește RCA, ITP sau rovinieta.
+- Față de RO Wallet: RO Wallet, portofelul digital al statului, dovedește identitatea; Dosar ține termenele și restul actelor. Cele două aplicații nu au legătură între ele.
 - Dezvoltator: Tudor Abrudan, România.
 
 ## Pagini
